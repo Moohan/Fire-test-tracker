@@ -72,30 +72,8 @@ export async function saveEquipment(formData: FormData, id?: string) {
   if (isGroup && sfrsId) throw new Error("An equipment group cannot have an individual SFRS ID.");
   const procedureFile = formData.get("procedureFile") as File;
 
-  let procedurePath = (formData.get("currentProcedurePath") as string) || null;
-
-  if (procedureFile && procedureFile.size > 0) {
-    const bytes = await procedureFile.arrayBuffer();
-    const buffer = Buffer.from(bytes);
-
-    const uploadDir = path.join(process.cwd(), "public", "procedures");
-    await mkdir(uploadDir, { recursive: true });
-
-    const filename = `${Date.now()}-${procedureFile.name}`;
-    const filePath = path.join(uploadDir, filename);
-    await writeFile(filePath, buffer);
-
-    if (procedurePath) {
-      try {
-        const normalizedOldPath = getNormalizedProcedurePath(procedurePath);
-        await unlink(path.join(process.cwd(), "public", normalizedOldPath));
-      } catch (e) {
-        console.warn("Failed to delete old procedure file:", e);
-      }
-    }
-
-    procedurePath = `/procedures/${filename}`;
-  }
+  let procedurePath: string | null = null;
+  let previousProcedurePath: string | null = null;
 
   const frequencies = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL"] as const;
   const requirementsData = frequencies
@@ -119,6 +97,14 @@ export async function saveEquipment(formData: FormData, id?: string) {
         type: "VISUAL" | "FUNCTIONAL";
       } => r !== null,
     );
+
+  if (procedureFile && procedureFile.size > 0) {
+    const uploadDir = path.join(process.cwd(), "public", "procedures");
+    await mkdir(uploadDir, { recursive: true });
+    const filename = `${randomUUID()}-${path.basename(procedureFile.name)}`;
+    await writeFile(path.join(uploadDir, filename), Buffer.from(await procedureFile.arrayBuffer()));
+    procedurePath = `/procedures/${filename}`;
+  }
 
   const commonData = {
     name,
@@ -147,7 +133,7 @@ export async function saveEquipment(formData: FormData, id?: string) {
       await prisma.$transaction(async (tx) => {
         const existing = await tx.equipment.findUniqueOrThrow({
           where: { id },
-          select: { removedAt: true, _count: { select: { individualAssets: true } } },
+          select: { removedAt: true, procedurePath: true, _count: { select: { individualAssets: true } } },
         });
         if (existing._count.individualAssets) {
           if (!isGroup || !removedAt) {
@@ -156,6 +142,8 @@ export async function saveEquipment(formData: FormData, id?: string) {
           // The form contains a date, not the original retirement timestamp.
           updateData.removedAt = existing.removedAt;
         }
+        previousProcedurePath = existing.procedurePath;
+        updateData.procedurePath = procedurePath ?? existing.procedurePath;
         await tx.equipment.update({ where: { id }, data: updateData });
       });
     } else {
@@ -171,6 +159,9 @@ export async function saveEquipment(formData: FormData, id?: string) {
       });
     }
   } catch (error: unknown) {
+    if (procedurePath) {
+      await unlink(path.join(process.cwd(), "public", getNormalizedProcedurePath(procedurePath))).catch(console.warn);
+    }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
@@ -184,6 +175,9 @@ export async function saveEquipment(formData: FormData, id?: string) {
     throw error;
   }
 
+  if (procedurePath && previousProcedurePath) {
+    await unlink(path.join(process.cwd(), "public", getNormalizedProcedurePath(previousProcedurePath))).catch(console.warn);
+  }
   revalidatePath("/admin/equipment");
   return { success: true };
 }
