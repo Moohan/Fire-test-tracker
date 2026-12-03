@@ -7,6 +7,7 @@ export default function BulkUploadForm() {
   const [isPending, setIsPending] = useState(false);
   const [results, setResults] = useState<{ success: number; errors: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof bulkUploadEquipment>>["preview"] | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -16,9 +17,12 @@ export default function BulkUploadForm() {
     setError(null);
 
     const formData = new FormData(e.currentTarget);
+    const confirming = preview !== null;
+    formData.set("mode", confirming ? "import" : "preview");
     try {
       const res = await bulkUploadEquipment(formData);
-      setResults(res);
+      if (confirming) { setResults(res); setPreview(null); }
+      else setPreview(res.preview);
     } catch (err) {
       setError(err instanceof Error ? err.message : "An unexpected error occurred");
     } finally {
@@ -85,18 +89,36 @@ export default function BulkUploadForm() {
                 className="sr-only"
                 required
                 ref={fileInputRef}
+                disabled={isPending}
+                onChange={() => { setPreview(null); setResults(null); setError(null); }}
               />
             </label>
           </div>
         </div>
 
+        {preview && (
+          <div className="space-y-2">
+            <p className="font-bold">Review {preview.length} equipment entries</p>
+            <p className="text-sm">Updates replace the requirements for frequencies supplied in the file; other frequencies and test history are retained.</p>
+            <ul className="divide-y max-h-96 overflow-y-auto border rounded">
+              {preview.map((item) => (
+                <li key={item.id} className="p-3 text-sm">
+                  <strong>{item.action}: {item.name}</strong> ({item.id})<br />
+                  {item.location} {item.isGroup ? " · Group" : ""} {item.provisional ? " · Provisional" : ""}<br />
+                  {item.requirements || "No non-empty test requirements supplied"}
+                </li>
+              ))}
+            </ul>
+            <button type="button" onClick={() => setPreview(null)} disabled={isPending} className="min-h-[44px] border rounded px-4">Cancel preview</button>
+          </div>
+        )}
         <div className="pt-6 border-t border-slate-100">
           <button
             type="submit"
             disabled={isPending}
             className="w-full bg-sfrs-red text-white font-bold py-4 px-6 rounded-md shadow-lg hover:bg-sfrs-red/90 active:scale-[0.98] transition-all min-h-[44px] disabled:opacity-50"
           >
-            {isPending ? "Processing..." : "Upload and Process"}
+            {isPending ? "Processing..." : preview ? "Confirm import" : "Preview import"}
           </button>
         </div>
       </form>

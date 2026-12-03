@@ -24,6 +24,9 @@ function toEquipmentInitialData(raw: EquipmentWithRequirements): Equipment {
     removedAt: raw.removedAt ? raw.removedAt.toISOString() : null,
     statutoryExamination: Boolean(raw.statutoryExamination),
     trackHours: Boolean(raw.trackHours),
+    isGroup: raw.isGroup,
+    requirementsProvisional: raw.requirementsProvisional,
+    sourceGroupId: raw.sourceGroupId,
     externalId: raw.externalId,
     requirements: raw.requirements.map((r) => ({
       id: r.id,

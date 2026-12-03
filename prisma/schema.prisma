@@ -30,6 +30,12 @@ model Equipment {
   removedAt            DateTime?
   @@index([removedAt])
   trackHours           Boolean           @default(false)
+  isGroup              Boolean           @default(false)
+  requirementsProvisional Boolean        @default(false)
+  sourceGroupId        String?
+  sourceGroup          Equipment?        @relation("GroupAssets", fields: [sourceGroupId], references: [id], onDelete: Restrict)
+  individualAssets     Equipment[]       @relation("GroupAssets")
+  @@index([sourceGroupId])
   testLogs             TestLog[]
   requirements         TestRequirement[]
 }

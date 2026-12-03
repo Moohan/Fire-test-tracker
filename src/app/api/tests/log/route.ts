@@ -44,6 +44,10 @@ export async function POST(req: Request) {
         throw new Error("EQUIPMENT_NOT_FOUND");
       }
 
+      if (equipment.removedAt && (!timestamp || new Date(timestamp) >= equipment.removedAt)) {
+        throw new Error("EQUIPMENT_RETIRED");
+      }
+
       // 2. Create the log entry
       const log = await tx.testLog.create({
         data: {
@@ -84,6 +88,9 @@ export async function POST(req: Request) {
         { error: "Equipment not found" },
         { status: 404 },
       );
+    }
+    if (error instanceof Error && error.message === "EQUIPMENT_RETIRED") {
+      return NextResponse.json({ error: "Equipment has been retired" }, { status: 409 });
     }
     console.error("Failed to log test:", error);
     return NextResponse.json(

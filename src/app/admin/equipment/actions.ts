@@ -8,11 +8,12 @@ import path from "path";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "crypto";
-import { ALLOWED_LOCATIONS } from "@/lib/constants";
 
 const EquipmentSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  location: z.enum(ALLOWED_LOCATIONS).nullable().optional(),
+  location: z.string().trim().nullable().optional(),
+  isGroup: z.boolean().default(false),
+  requirementsProvisional: z.boolean().default(false),
   status: z.enum(["ON_RUN", "OFF_RUN"]),
   sfrsId: z.string().optional().nullable(),
   mfrId: z.string().optional().nullable(),
@@ -47,6 +48,8 @@ export async function saveEquipment(formData: FormData, id?: string) {
     statutoryExamination: formData.get("statutoryExamination") === "true",
     removedAt: (formData.get("removedAt") as string) || null,
     trackHours: formData.get("trackHours") === "true",
+    isGroup: formData.get("isGroup") === "true",
+    requirementsProvisional: formData.get("requirementsProvisional") === "true",
   });
 
   if (!validatedFields.success) {
@@ -63,7 +66,10 @@ export async function saveEquipment(formData: FormData, id?: string) {
     statutoryExamination,
     removedAt,
     trackHours,
+    isGroup,
+    requirementsProvisional,
   } = validatedFields.data;
+  if (isGroup && sfrsId) throw new Error("An equipment group cannot have an individual SFRS ID.");
   const procedureFile = formData.get("procedureFile") as File;
 
   let procedurePath = (formData.get("currentProcedurePath") as string) || null;
@@ -125,6 +131,8 @@ export async function saveEquipment(formData: FormData, id?: string) {
     statutoryExamination,
     removedAt: removedAt ? new Date(removedAt) : null,
     trackHours,
+    isGroup,
+    requirementsProvisional,
   };
 
   try {
@@ -175,8 +183,12 @@ export async function deleteEquipment(id: string) {
 
   const equipment = await prisma.equipment.findUnique({
     where: { id },
-    select: { procedurePath: true },
+    select: { procedurePath: true, _count: { select: { individualAssets: true } } },
   });
+
+  if (equipment?._count.individualAssets) {
+    throw new Error("This group has individual assets. Retire it instead of deleting it.");
+  }
 
   if (equipment?.procedurePath) {
     try {
@@ -194,5 +206,52 @@ export async function deleteEquipment(id: string) {
   });
 
   revalidatePath("/admin/equipment");
+  return { success: true };
+}
+
+
+// A split represents replacement of the entire group. Do not transfer test logs.
+export async function splitEquipmentGroup(id: string, input: string) {
+  await ensureAdmin();
+  const ids = input.split(/[,\n]/).map((value) => value.trim()).filter(Boolean);
+  if (ids.length < 1 || new Set(ids).size !== ids.length) {
+    throw new Error("Enter distinct SFRS IDs for every asset replacing the group.");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const group = await tx.equipment.findUnique({
+      where: { id },
+      include: { requirements: true },
+    });
+    if (!group?.isGroup || group.removedAt || group.status !== "ON_RUN") {
+      throw new Error("Only active, on-the-run groups can be split.");
+    }
+    const existing = await tx.equipment.findMany({
+      where: { sfrsId: { in: ids } },
+      select: { sfrsId: true },
+    });
+    if (existing.length) throw new Error("SFRS IDs already exist: " + existing.map((item) => item.sfrsId).join(", "));
+
+    for (const sfrsId of ids) {
+      await tx.equipment.create({
+        data: {
+          externalId: randomUUID(),
+          name: group.name,
+          location: group.location,
+          sfrsId,
+          sourceGroupId: group.id,
+          requirementsProvisional: group.requirementsProvisional,
+          trackHours: group.trackHours,
+          statutoryExamination: group.statutoryExamination,
+          requirements: {
+            create: group.requirements.map(({ frequency, type }) => ({ frequency, type })),
+          },
+        },
+      });
+    }
+    await tx.equipment.update({ where: { id }, data: { removedAt: new Date() } });
+  });
+  revalidatePath("/admin/equipment");
+  revalidatePath("/dashboard");
   return { success: true };
 }

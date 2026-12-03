@@ -22,5 +22,8 @@ export interface Equipment {
   statutoryExamination?: boolean;
   removedAt?: Date | string | null;
   trackHours?: boolean;
+  isGroup?: boolean;
+  requirementsProvisional?: boolean;
+  sourceGroupId?: string | null;
   requirements?: EquipmentRequirement[];
 }

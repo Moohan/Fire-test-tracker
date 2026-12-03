@@ -3,160 +3,71 @@
 import { prisma } from "@/lib/prisma";
 import { ensureAdmin } from "@/lib/authorization";
 import { revalidatePath } from "next/cache";
-import Papa from "papaparse";
-import { z } from "zod";
 import { Prisma } from "@prisma/client";
-import { randomUUID } from "crypto";
-
-const TestTypeSchema = z.enum(["NONE", "VISUAL", "FUNCTIONAL"]);
-
-const CSVRowSchema = z.object({
-  Equipment_ID: z.string().min(1, "Equipment_ID is required"),
-  Name: z.string().min(1, "Name is required"),
-  Location: z.string().optional().nullable(),
-  SFRS_ID: z.string().optional().nullable(),
-  Manufacturer_ID: z.string().optional().nullable(),
-  Weekly_Test_Type: TestTypeSchema.default("NONE"),
-  Monthly_Test_Type: TestTypeSchema.default("NONE"),
-  Quarterly_Test_Type: TestTypeSchema.default("NONE"),
-  Annual_Test_Type: TestTypeSchema.default("NONE"),
-});
-
-interface RawCSVRow {
-  Equipment_ID?: string;
-  Name?: string;
-  Location?: string;
-  SFRS_ID?: string;
-  Manufacturer_ID?: string;
-  Weekly_Test_Type?: string;
-  Monthly_Test_Type?: string;
-  Quarterly_Test_Type?: string;
-  Annual_Test_Type?: string;
-}
+import { importRequirements, parseEquipmentCSV } from "@/lib/equipment-import";
 
 export async function bulkUploadEquipment(formData: FormData) {
   await ensureAdmin();
+  const file = formData.get("file");
+  if (!(file instanceof File) || !file.size) throw new Error("No file uploaded");
+  const rows = parseEquipmentCSV(await file.text());
+  const preview = formData.get("mode") === "preview";
 
-  const file = formData.get("file") as File;
-  if (!file || file.size === 0) {
-    throw new Error("No file uploaded");
-  }
-
-  const csvString = await file.text();
-  const parsed = Papa.parse(csvString, {
-    header: true,
-    skipEmptyLines: true,
-  });
-
-  if (parsed.errors.length > 0) {
-    throw new Error(`CSV Parsing Error: ${parsed.errors[0].message}`);
-  }
-
-  const results = {
-    success: 0,
-    errors: [] as string[],
-  };
-
-  for (const rawRow of parsed.data as RawCSVRow[]) {
-    try {
-      const normalizedRow = Object.fromEntries(
-        Object.entries(rawRow as Record<string, string>).map(([k, v]) => [
-          k,
-          k.endsWith("_Test_Type") ? (v || "NONE").toUpperCase() : v,
-        ]),
-      );
-
-      const validatedFields = CSVRowSchema.safeParse(normalizedRow);
-
-      if (!validatedFields.success) {
-        const errorDetails = validatedFields.error.issues
-          .map((e) => `${e.path.join(".")}: ${e.message}`)
-          .join(", ");
-        results.errors.push(
-          `Validation error for ID ${rawRow.Equipment_ID || "unknown"}: ${errorDetails}`,
-        );
-        continue;
+  const process = async (db: Prisma.TransactionClient) => {
+    const items = [];
+    const matched = new Set<string>();
+    for (const row of rows) {
+      const byExternal = await db.equipment.findUnique({ where: { externalId: row.Equipment_ID } });
+      const bySfrs = await db.equipment.findUnique({ where: { sfrsId: row.SFRS_ID || row.Equipment_ID } });
+      if (byExternal && bySfrs && byExternal.id !== bySfrs.id) {
+        throw new Error(`Conflicting IDs for ${row.Equipment_ID}`);
       }
-
-      const row = validatedFields.data;
-
-      const requirements: { frequency: "WEEKLY" | "MONTHLY" | "QUARTERLY" | "ANNUAL"; type: "VISUAL" | "FUNCTIONAL" }[] = [];
-      if (row.Weekly_Test_Type !== "NONE") {
-        requirements.push({ frequency: "WEEKLY", type: row.Weekly_Test_Type as "VISUAL" | "FUNCTIONAL" });
+      // Old imports stored Equipment_ID in sfrsId. Require an explicit SFRS_ID
+      // rather than treating a new local ID as an official identifier.
+      if (!byExternal && bySfrs && !row.SFRS_ID) {
+        throw new Error(`Legacy SFRS ID conflict for ${row.Equipment_ID}; supply SFRS_ID explicitly to update that item.`);
       }
-      if (row.Monthly_Test_Type !== "NONE") {
-        requirements.push({
-          frequency: "MONTHLY",
-          type: row.Monthly_Test_Type as "VISUAL" | "FUNCTIONAL",
-        });
+      const existing = byExternal || (row.SFRS_ID ? bySfrs : null);
+      if (existing && (existing.removedAt || matched.has(existing.id))) {
+        throw new Error(`Retired or repeated equipment: ${row.Equipment_ID}`);
       }
-      if (row.Quarterly_Test_Type !== "NONE") {
-        requirements.push({
-          frequency: "QUARTERLY",
-          type: row.Quarterly_Test_Type as "VISUAL" | "FUNCTIONAL",
-        });
-      }
-      if (row.Annual_Test_Type !== "NONE") {
-        requirements.push({ frequency: "ANNUAL", type: row.Annual_Test_Type as "VISUAL" | "FUNCTIONAL" });
-      }
+      if (existing) matched.add(existing.id);
+      const isGroup = row.Is_Group ?? existing?.isGroup ?? false;
+      const sfrsId = row.SFRS_ID || existing?.sfrsId || null;
+      if (isGroup && sfrsId) throw new Error(`Group cannot have an SFRS ID: ${row.Equipment_ID}`);
+      const requirements = importRequirements(row);
+      items.push({ id: row.Equipment_ID, name: row.Name, location: row.Location ?? existing?.location ?? null, action: existing ? "Update" : "Create", isGroup, provisional: row.Requirements_Provisional ?? existing?.requirementsProvisional ?? false, requirements: requirements.map((r) => r.frequency + ": " + r.type).join(", ") });
+      if (preview) continue;
 
-      const equipment = await prisma.equipment.findUnique({
-        where: { sfrsId: row.SFRS_ID || row.Equipment_ID },
-        select: { id: true },
-      });
-
-      const commonData = {
+      const data = {
         name: row.Name,
-        location: row.Location || null,
-        sfrsId: row.SFRS_ID || row.Equipment_ID,
-        mfrId: row.Manufacturer_ID || null,
+        location: row.Location === undefined ? existing?.location : row.Location || null,
+        sfrsId,
+        mfrId: row.Manufacturer_ID === undefined ? existing?.mfrId : row.Manufacturer_ID || null,
+        isGroup,
+        requirementsProvisional: row.Requirements_Provisional ?? existing?.requirementsProvisional ?? false,
       };
-
-      if (equipment) {
-        await prisma.$transaction([
-          prisma.testRequirement.deleteMany({
-            where: { equipmentId: equipment.id },
-          }),
-          prisma.equipment.update({
-            where: { id: equipment.id },
-            data: {
-              ...commonData,
-              requirements: {
-                create: requirements,
-              },
-            } as Prisma.EquipmentUpdateInput,
-          }),
-        ]);
-      } else {
-        await prisma.equipment.create({
-          data: {
-            ...commonData,
-            externalId: randomUUID(),
-            requirements: {
-              create: requirements,
-            },
-          } as Prisma.EquipmentCreateInput,
+      if (existing) {
+        // Only frequencies included in the CSV are replaced.
+        const frequencies = (["Weekly", "Monthly", "Quarterly", "Annual"] as const)
+          .filter((f) => row[`${f}_Test_Type`] !== undefined)
+          .map((f) => f.toUpperCase());
+        await db.equipment.update({
+          where: { id: existing.id },
+          data: { ...data, requirements: { deleteMany: { frequency: { in: frequencies } }, create: requirements } },
         });
-      }
-      results.success++;
-    } catch (e: unknown) {
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === "P2002"
-      ) {
-        const target = (e.meta?.target as string[]) || [];
-        results.errors.push(
-          `Duplicate field violation for ID ${rawRow.Equipment_ID}: ${target.join(", ")} already exists`,
-        );
       } else {
-        const errorMessage = e instanceof Error ? e.message : String(e);
-        results.errors.push(
-          `Error processing ID ${rawRow.Equipment_ID || "unknown"}: ${errorMessage}`,
-        );
+        await db.equipment.create({
+          data: { ...data, externalId: row.Equipment_ID, requirements: { create: requirements } },
+        });
       }
     }
+    return { success: preview ? 0 : items.length, errors: [] as string[], preview: items };
+  };
+  const result = await prisma.$transaction(process, { timeout: 30000 });
+  if (!preview) {
+    revalidatePath("/admin/equipment");
+    revalidatePath("/dashboard");
   }
-
-  revalidatePath("/admin/equipment");
-  return results;
+  return result;
 }
