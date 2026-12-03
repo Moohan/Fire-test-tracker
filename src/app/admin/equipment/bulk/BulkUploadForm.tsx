@@ -5,9 +5,10 @@ import { bulkUploadEquipment } from "./actions";
 
 export default function BulkUploadForm() {
   const [isPending, setIsPending] = useState(false);
-  const [results, setResults] = useState<{ success: number; errors: string[] } | null>(null);
+  const [results, setResults] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<Awaited<ReturnType<typeof bulkUploadEquipment>>["preview"] | null>(null);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof bulkUploadEquipment>>["preview"]>(null);
+  const [previewToken, setPreviewToken] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -19,10 +20,21 @@ export default function BulkUploadForm() {
     const formData = new FormData(e.currentTarget);
     const confirming = preview !== null;
     formData.set("mode", confirming ? "import" : "preview");
+    if (previewToken) formData.set("previewToken", previewToken);
     try {
       const res = await bulkUploadEquipment(formData);
-      if (confirming) { setResults(res); setPreview(null); }
-      else setPreview(res.preview);
+      if (res.error) {
+        setError(res.error);
+        setPreview(null);
+        setPreviewToken(null);
+      } else if (confirming) {
+        setResults(res.success);
+        setPreview(null);
+        setPreviewToken(null);
+      } else {
+        setPreview(res.preview);
+        setPreviewToken(res.token);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "An unexpected error occurred");
     } finally {
@@ -45,20 +57,10 @@ export default function BulkUploadForm() {
         </div>
       )}
 
-      {results && (
+      {results !== null && (
         <div className="p-4 bg-slate-50 border border-slate-200 rounded-md space-y-2">
           <p className="font-bold text-slate-900">Upload Complete</p>
-          <p className="text-sm text-slate-600">Successfully processed {results.success} items.</p>
-          {results.errors.length > 0 && (
-            <div className="mt-2">
-              <p className="text-xs font-bold text-sfrs-red uppercase tracking-wider mb-1">Errors ({results.errors.length}):</p>
-              <ul className="text-xs text-sfrs-red list-disc ml-4 max-h-40 overflow-y-auto">
-                {results.errors.map((err, i) => (
-                  <li key={i}>{err}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <p className="text-sm text-slate-600">Successfully processed {results} items.</p>
         </div>
       )}
 
@@ -90,7 +92,7 @@ export default function BulkUploadForm() {
                 required
                 ref={fileInputRef}
                 disabled={isPending}
-                onChange={() => { setPreview(null); setResults(null); setError(null); }}
+                onChange={() => { setPreview(null); setPreviewToken(null); setResults(null); setError(null); }}
               />
             </label>
           </div>
@@ -105,11 +107,13 @@ export default function BulkUploadForm() {
                 <li key={item.id} className="p-3 text-sm">
                   <strong>{item.action}: {item.name}</strong> ({item.id})<br />
                   {item.location} {item.isGroup ? " · Group" : ""} {item.provisional ? " · Provisional" : ""}<br />
-                  {item.requirements || "No non-empty test requirements supplied"}
+                  {item.previousName && <p>Previously: {item.previousName} (local ID: {item.previousLocalId}; SFRS ID: {item.previousSfrsId || "none"})</p>}
+                  <p>SFRS ID: {item.sfrsId || "none"}</p>
+                  {item.requirements || "No changes to test frequencies supplied"}
                 </li>
               ))}
             </ul>
-            <button type="button" onClick={() => setPreview(null)} disabled={isPending} className="min-h-[44px] border rounded px-4">Cancel preview</button>
+            <button type="button" onClick={() => { setPreview(null); setPreviewToken(null); }} disabled={isPending} className="min-h-[44px] border rounded px-4">Cancel preview</button>
           </div>
         )}
         <div className="pt-6 border-t border-slate-100">

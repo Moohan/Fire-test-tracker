@@ -68,6 +68,23 @@ describe("POST /api/tests/log", () => {
     expect(res.status).toBe(404);
   });
 
+  it("rejects tests against retired equipment even if backdated", async () => {
+    const mockTx: MockTx = {
+      testLog: { create: vi.fn() },
+      equipment: { findUnique: vi.fn().mockResolvedValue({ removedAt: new Date("2026-12-01T12:00:00Z") }), update: vi.fn() },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
+      return (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx);
+    });
+    const req = new Request("http://localhost/api/tests/log", {
+      method: "POST",
+      body: JSON.stringify({ equipmentId: "eq-1", type: "ACCEPTANCE", result: "PASS", timestamp: "2026-11-30T12:00:00Z" }),
+    });
+    expect((await POST(req)).status).toBe(409);
+    expect(mockTx.testLog.create).not.toHaveBeenCalled();
+    expect(mockTx.equipment.update).not.toHaveBeenCalled();
+  });
+
   it("should set status to OFF_RUN if result is FAIL", async () => {
     const mockEquipment: Partial<Equipment> = {
       id: "eq-1",

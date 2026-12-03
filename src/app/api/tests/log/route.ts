@@ -44,7 +44,8 @@ export async function POST(req: Request) {
         throw new Error("EQUIPMENT_NOT_FOUND");
       }
 
-      if (equipment.removedAt && (!timestamp || new Date(timestamp) >= equipment.removedAt)) {
+      // A client timestamp cannot prove that an offline test predates retirement.
+      if (equipment.removedAt) {
         throw new Error("EQUIPMENT_RETIRED");
       }
 

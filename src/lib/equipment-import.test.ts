@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importRequirements, parseEquipmentCSV } from "./equipment-import";
+import { importRequirements, matchImportEquipment, parseEquipmentCSV, suppliedRequirements } from "./equipment-import";
 
 describe("equipment CSV", () => {
   it("keeps local IDs separate from SFRS IDs and accepts provisional groups", () => {
@@ -23,5 +23,28 @@ describe("equipment CSV", () => {
   });
   it("rejects unsupported types", () => {
     expect(() => parseEquipmentCSV("Equipment_ID,Name,Weekly_Test_Type\n1,A,unknown")).toThrow("Row 2");
+  });
+});
+
+
+describe("import matching", () => {
+  const item = { id: "asset", externalId: "LOCAL", sfrsId: "OFFICIAL", removedAt: null, isGroup: false, _count: { individualAssets: 0 } };
+  it("honours an exact local ID despite an unrelated official ID collision", () => {
+    expect(matchImportEquipment({ Equipment_ID: "LOCAL", Name: "Asset" }, [item, { ...item, id: "other", externalId: "OTHER", sfrsId: "LOCAL" }])).toEqual(item);
+  });
+  it("matches an existing official ID for a visible local ID update", () => {
+    expect(matchImportEquipment({ Equipment_ID: "NEW", Name: "Asset", SFRS_ID: "OFFICIAL" }, [item])).toEqual(item);
+  });
+  it("matches a legacy UUID-backed record when an official ID is supplied explicitly", () => {
+    const legacy = { ...item, externalId: "123e4567-e89b-42d3-a456-426614174000", sfrsId: "LOCAL" };
+    expect(matchImportEquipment({ Equipment_ID: "LOCAL", Name: "Asset", SFRS_ID: "REAL" }, [legacy])).toEqual(legacy);
+    expect(() => matchImportEquipment({ Equipment_ID: "LOCAL", Name: "Asset" }, [legacy])).toThrow("legacy ID conflict");
+  });
+  it("rejects conflicting explicit identifiers", () => {
+    expect(() => matchImportEquipment({ Equipment_ID: "LOCAL", Name: "Asset", SFRS_ID: "OTHER" }, [item, { ...item, id: "other", externalId: "ANOTHER", sfrsId: "OTHER" }])).toThrow("Conflicting IDs");
+  });
+  it("rejects retired source groups and shows explicit schedule removals", () => {
+    expect(() => matchImportEquipment({ Equipment_ID: "LOCAL", Name: "Asset" }, [{ ...item, removedAt: new Date() }])).toThrow("Retired equipment");
+    expect(suppliedRequirements({ Equipment_ID: "LOCAL", Name: "Asset", Weekly_Test_Type: "NONE" })).toEqual([{ frequency: "WEEKLY", type: "NONE" }]);
   });
 });

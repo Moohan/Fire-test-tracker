@@ -144,9 +144,19 @@ export async function saveEquipment(formData: FormData, id?: string) {
           create: requirementsData,
         },
       };
-      await prisma.equipment.update({
-        where: { id },
-        data: updateData,
+      await prisma.$transaction(async (tx) => {
+        const existing = await tx.equipment.findUniqueOrThrow({
+          where: { id },
+          select: { removedAt: true, _count: { select: { individualAssets: true } } },
+        });
+        if (existing._count.individualAssets) {
+          if (!isGroup || !removedAt) {
+            throw new Error("A split group must remain a retired group.");
+          }
+          // The form contains a date, not the original retirement timestamp.
+          updateData.removedAt = existing.removedAt;
+        }
+        await tx.equipment.update({ where: { id }, data: updateData });
       });
     } else {
       const createData: Prisma.EquipmentCreateInput = {
@@ -181,14 +191,17 @@ export async function saveEquipment(formData: FormData, id?: string) {
 export async function deleteEquipment(id: string) {
   await ensureAdmin();
 
-  const equipment = await prisma.equipment.findUnique({
-    where: { id },
-    select: { procedurePath: true, _count: { select: { individualAssets: true } } },
+  const equipment = await prisma.$transaction(async (tx) => {
+    const item = await tx.equipment.findUniqueOrThrow({
+      where: { id },
+      select: { procedurePath: true, sourceGroupId: true, _count: { select: { individualAssets: true } } },
+    });
+    if (item._count.individualAssets || item.sourceGroupId) {
+      throw new Error("Split groups and their replacement assets must be retired rather than deleted.");
+    }
+    await tx.equipment.delete({ where: { id } });
+    return item;
   });
-
-  if (equipment?._count.individualAssets) {
-    throw new Error("This group has individual assets. Retire it instead of deleting it.");
-  }
 
   if (equipment?.procedurePath) {
     try {
@@ -201,9 +214,6 @@ export async function deleteEquipment(id: string) {
     }
   }
 
-  await prisma.equipment.delete({
-    where: { id },
-  });
 
   revalidatePath("/admin/equipment");
   return { success: true };

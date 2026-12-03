@@ -68,10 +68,18 @@ export async function PUT(
       data.removedAt = val ? new Date(val as string) : null;
     }
 
-    const updated = await prisma.equipment.update({
-      where: { id },
-      data,
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.equipment.findUniqueOrThrow({
+        where: { id },
+        select: { removedAt: true, _count: { select: { individualAssets: true } } },
+      });
+      if (existing._count.individualAssets && data.removedAt !== undefined) {
+        if (data.removedAt === null) return null;
+        data.removedAt = existing.removedAt;
+      }
+      return tx.equipment.update({ where: { id }, data });
     });
+    if (!updated) return NextResponse.json({ error: "A split group must remain retired" }, { status: 409 });
 
     return NextResponse.json(updated);
   } catch (error) {

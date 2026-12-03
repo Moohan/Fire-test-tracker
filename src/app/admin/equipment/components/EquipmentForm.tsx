@@ -153,7 +153,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
             Testing requirements provisional — not verified against SFRS instructions
           </label>
           {initialData?.sourceGroupId && (
-            <p className="text-sm">Created from a group. <a className="underline" href={`/admin/equipment/${initialData.sourceGroupId}`}>View original group</a>.</p>
+            <p className="text-sm">Created from a group. <a className="inline-flex items-center min-h-[44px] min-w-[44px] px-2 underline" href={`/admin/equipment/${initialData.sourceGroupId}`}>View original group</a>.</p>
           )}
 
           {initialData && (
@@ -331,7 +331,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
       {initialData?.isGroup && !initialData.removedAt && initialData.status === "ON_RUN" && (
         <form onSubmit={handleSplit} className="space-y-3 border-t pt-4">
           <h3 className="font-bold">Split group into individual assets</h3>
-          <p className="text-sm">Enter every replacement asset's SFRS ID, one per line. The original group will be retired with its history intact. New assets inherit testing requirements, not test results. Attach procedure files separately.</p>
+          <p className="text-sm">Enter every replacement asset&apos;s SFRS ID, one per line. The original group will be retired with its history intact. New assets inherit testing requirements, not test results. Attach procedure files separately.</p>
           <label htmlFor="assetIds">SFRS IDs</label>
           <textarea id="assetIds" name="assetIds" required rows={4} className="block w-full border rounded p-3" />
           <button type="submit" disabled={isPending || isDeleting} className="min-h-[44px] border rounded px-4">Split and retire group</button>
