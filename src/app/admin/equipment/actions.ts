@@ -8,6 +8,7 @@ import path from "path";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "crypto";
+import { procedureExtension } from "@/lib/procedure-file";
 
 const EquipmentSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -99,10 +100,12 @@ export async function saveEquipment(formData: FormData, id?: string) {
     );
 
   if (procedureFile && procedureFile.size > 0) {
+    const bytes = Buffer.from(await procedureFile.arrayBuffer());
+    const extension = procedureExtension(bytes);
     const uploadDir = path.join(process.cwd(), "public", "procedures");
     await mkdir(uploadDir, { recursive: true });
-    const filename = `${randomUUID()}-${path.basename(procedureFile.name)}`;
-    await writeFile(path.join(uploadDir, filename), Buffer.from(await procedureFile.arrayBuffer()));
+    const filename = `${randomUUID()}${extension}`;
+    await writeFile(path.join(uploadDir, filename), bytes);
     procedurePath = `/procedures/${filename}`;
   }
 

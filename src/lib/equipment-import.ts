@@ -25,6 +25,9 @@ const columns = ["Weekly_Test_Type", "Monthly_Test_Type", "Quarterly_Test_Type",
 
 export class ImportValidationError extends Error {}
 
+export const MAX_IMPORT_ROWS = 200;
+export const MAX_IMPORT_BYTES = 256 * 1024;
+
 export function suppliedRequirements(row: ImportRow) {
   return frequencies.flatMap((frequency, i) => {
     const type = row[columns[i]];
@@ -88,6 +91,7 @@ export function parseEquipmentCSV(csv: string): ImportRow[] {
   const parsed = Papa.parse<Record<string, string>>(csv, { header: true, skipEmptyLines: "greedy", transformHeader: (header) => header.trim() });
   if (parsed.errors.length) throw new ImportValidationError("CSV parsing error: " + parsed.errors[0].message);
   if (!parsed.data.length) throw new ImportValidationError("No equipment rows found.");
+  if (parsed.data.length > MAX_IMPORT_ROWS) throw new ImportValidationError(`Import at most ${MAX_IMPORT_ROWS} equipment rows at a time.`);
   const externalIds = new Set<string>();
   const sfrsIds = new Set<string>();
   return parsed.data.map((raw, i) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importRequirements, matchImportEquipment, parseEquipmentCSV, suppliedRequirements } from "./equipment-import";
+import { MAX_IMPORT_ROWS, importRequirements, matchImportEquipment, parseEquipmentCSV, suppliedRequirements } from "./equipment-import";
 
 describe("equipment CSV", () => {
   it("keeps local IDs separate from SFRS IDs and accepts provisional groups", () => {
@@ -47,4 +47,9 @@ describe("import matching", () => {
     expect(() => matchImportEquipment({ Equipment_ID: "LOCAL", Name: "Asset" }, [{ ...item, removedAt: new Date() }])).toThrow("Retired equipment");
     expect(suppliedRequirements({ Equipment_ID: "LOCAL", Name: "Asset", Weekly_Test_Type: "NONE" })).toEqual([{ frequency: "WEEKLY", type: "NONE" }]);
   });
+});
+
+it("bounds imports to the supported station inventory size", () => {
+  const csv = ["Equipment_ID,Name", ...Array.from({ length: MAX_IMPORT_ROWS + 1 }, (_, i) => `${i},Asset`)].join("\n");
+  expect(() => parseEquipmentCSV(csv)).toThrow("Import at most");
 });

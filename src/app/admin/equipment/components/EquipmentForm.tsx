@@ -1,6 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { saveEquipment, deleteEquipment, splitEquipmentGroup } from "../actions";
 import { Equipment } from "@/types/equipment";
 import { useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
   const [isPending, startTransition] = useTransition();
   const [isDeleting, startDeletingTransition] = useTransition();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const frequencies = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL"] as const;
 
@@ -26,6 +28,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
       try {
         const result = await saveEquipment(formData, initialData?.id);
         if (result.success) {
+          void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
           router.push("/admin/equipment");
           router.refresh();
         }
@@ -42,6 +45,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
     startTransition(async () => {
       try {
         await splitEquipmentGroup(initialData.id, ids);
+        void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
         router.push("/admin/equipment");
         router.refresh();
       } catch (error: unknown) {
@@ -63,6 +67,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
       try {
         const result = await deleteEquipment(initialData.id);
         if (result.success) {
+          void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
           router.push("/admin/equipment");
           router.refresh();
         }
@@ -255,12 +260,13 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
               htmlFor="procedureFile"
               className="block text-sm font-medium text-slate-700 uppercase tracking-wider"
             >
-              Procedure File (PDF/Image)
+              Procedure File (PDF, PNG or JPEG)
             </label>
             <input
               type="file"
               name="procedureFile"
               id="procedureFile"
+              accept=".pdf,.png,.jpg,.jpeg"
               className="mt-1 block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100 min-h-[44px]"
             />
             {initialData?.procedurePath && (

@@ -1,11 +1,15 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { MAX_IMPORT_BYTES, MAX_IMPORT_ROWS } from "@/lib/equipment-import";
 import { bulkUploadEquipment } from "./actions";
 
 export default function BulkUploadForm() {
   const [isPending, setIsPending] = useState(false);
+  const queryClient = useQueryClient();
   const [results, setResults] = useState<number | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof bulkUploadEquipment>>["preview"]>(null);
   const [previewToken, setPreviewToken] = useState<string | null>(null);
@@ -16,8 +20,15 @@ export default function BulkUploadForm() {
     setIsPending(true);
     setResults(null);
     setError(null);
+    setWarning(null);
 
     const formData = new FormData(e.currentTarget);
+    const file = formData.get("file");
+    if (file instanceof File && file.size > MAX_IMPORT_BYTES) {
+      setError("CSV files must be 256 KiB or smaller.");
+      setIsPending(false);
+      return;
+    }
     const confirming = preview !== null;
     formData.set("mode", confirming ? "import" : "preview");
     if (previewToken) formData.set("previewToken", previewToken);
@@ -29,6 +40,8 @@ export default function BulkUploadForm() {
         setPreviewToken(null);
       } else if (confirming) {
         setResults(res.success);
+        setWarning(res.warning);
+        void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
         setPreview(null);
         setPreviewToken(null);
       } else {
@@ -61,6 +74,7 @@ export default function BulkUploadForm() {
         <div className="p-4 bg-slate-50 border border-slate-200 rounded-md space-y-2">
           <p className="font-bold text-slate-900">Upload Complete</p>
           <p className="text-sm text-slate-600">Successfully processed {results} items.</p>
+          {warning && <p className="text-sm text-amber-700">{warning}</p>}
         </div>
       )}
 
@@ -81,7 +95,7 @@ export default function BulkUploadForm() {
             >
               <div className="flex flex-col items-center justify-center pt-5 pb-6">
                 <p className="mb-2 text-sm text-slate-500 font-medium">Click to upload or drag and drop</p>
-                <p className="text-xs text-slate-400">CSV files only</p>
+                <p className="text-xs text-slate-400">CSV files only · maximum {MAX_IMPORT_ROWS} rows, 256 KiB</p>
               </div>
               <input
                 id="file"
@@ -109,6 +123,7 @@ export default function BulkUploadForm() {
                   {item.location} {item.isGroup ? " · Group" : ""} {item.provisional ? " · Provisional" : ""}<br />
                   {item.previousName && <p>Previously: {item.previousName} (local ID: {item.previousLocalId}; SFRS ID: {item.previousSfrsId || "none"})</p>}
                   <p>SFRS ID: {item.sfrsId || "none"}</p>
+                  <p>Manufacturer ID: {item.previousName ? `${item.previousMfrId || "none"} → ` : ""}{item.mfrId || "none"}</p>
                   {item.requirements || "No changes to test frequencies supplied"}
                 </li>
               ))}

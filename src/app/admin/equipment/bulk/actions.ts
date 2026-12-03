@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ensureAdmin } from "@/lib/authorization";
 import { revalidatePath } from "next/cache";
 import { createHash } from "crypto";
-import { ImportValidationError, importRequirements, matchImportEquipment, parseEquipmentCSV, suppliedRequirements } from "@/lib/equipment-import";
+import { MAX_IMPORT_BYTES, ImportValidationError, importRequirements, matchImportEquipment, parseEquipmentCSV, suppliedRequirements } from "@/lib/equipment-import";
 
 export async function bulkUploadEquipment(formData: FormData) {
   await ensureAdmin();
@@ -12,6 +12,7 @@ export async function bulkUploadEquipment(formData: FormData) {
   const preview = formData.get("mode") === "preview";
   try {
     if (!(file instanceof File) || !file.size) throw new ImportValidationError("No file uploaded");
+    if (file.size > MAX_IMPORT_BYTES) throw new ImportValidationError("CSV files must be 256 KiB or smaller.");
     const csv = await file.text();
     const rows = parseEquipmentCSV(csv);
 
@@ -56,6 +57,8 @@ export async function bulkUploadEquipment(formData: FormData) {
         previousLocalId: existing?.externalId ?? null,
         previousSfrsId: existing?.sfrsId ?? null,
         sfrsId: data.sfrsId,
+        previousMfrId: existing?.mfrId ?? null,
+        mfrId: data.mfrId,
         isGroup: data.isGroup,
         provisional: data.requirementsProvisional,
         requirements: supplied.map(({ frequency, type }) => frequency + ": " + (type === "NONE" ? "Clear / none" : type)).join(", "),
@@ -77,13 +80,19 @@ export async function bulkUploadEquipment(formData: FormData) {
       }
       return { success: preview ? 0 : items.length, error: null, preview: items, token };
     }, { timeout: 30000 });
+    let warning: string | null = null;
     if (!preview) {
-      revalidatePath("/admin/equipment");
-      revalidatePath("/dashboard");
+      try {
+        revalidatePath("/admin/equipment");
+        revalidatePath("/dashboard");
+      } catch (error) {
+        console.error("Import committed but refresh failed", error);
+        warning = "Import succeeded. Refresh the page to see the updated equipment.";
+      }
     }
-    return result;
+    return { ...result, warning };
   } catch (error) {
     if (!(error instanceof ImportValidationError)) console.error("Equipment import failed", error);
-    return { success: 0, error: error instanceof ImportValidationError ? error.message : "Import failed; no changes were committed. Preview again or contact an administrator.", preview: null, token: null };
+    return { success: 0, error: error instanceof ImportValidationError ? error.message : "Import failed; no changes were committed. Preview again or contact an administrator.", preview: null, token: null, warning: null };
   }
 }
