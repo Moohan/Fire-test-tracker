@@ -142,6 +142,10 @@ export async function saveEquipment(formData: FormData, id?: string) {
           where: { id },
           select: { removedAt: true, procedurePath: true, requirements: true, _count: { select: { individualAssets: true } } },
         });
+        const snapshot = formData.get("requirementSnapshot");
+        if (named !== null && snapshot !== JSON.stringify(existing.requirements.map((r) => r.id).sort())) {
+          throw new Error("Testing requirements changed since this form was opened. Reload before saving.");
+        }
         if (existing._count.individualAssets) {
           if (!isGroup || !removedAt) {
             throw new Error("A split group must remain a retired group.");
