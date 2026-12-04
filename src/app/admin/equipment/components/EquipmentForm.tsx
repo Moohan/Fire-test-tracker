@@ -33,6 +33,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     formData.set("namedRequirements", JSON.stringify(named));
+    if (initialData) formData.set("requirementSnapshot", JSON.stringify((initialData.requirements ?? []).map((r) => r.id).sort()));
     startTransition(async () => {
       try {
         const result = await saveEquipment(formData, initialData?.id);
