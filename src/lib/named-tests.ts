@@ -52,7 +52,7 @@ type RequirementLog = {
 
 export function matchesRequirement(requirement: StoredRequirement, log: RequirementLog): boolean {
   // Named tests never inherit evidence from other tests, including acceptance.
-  if (requirement.testKey) return log.requirementKey === requirement.testKey;
+  if (requirement.testKey) return log.requirementKey === requirement.testKey && log.type === requirement.type;
   // Named checks do not implicitly satisfy generic requirements either.
   if (log.requirementKey) return false;
   return requirement.type === "VISUAL"

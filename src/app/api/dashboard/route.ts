@@ -128,7 +128,7 @@ export async function GET() {
         status = "OUTSTANDING";
       }
 
-      // Find the most recent relevant test log (regardless of window) using pre-filtered lists
+      // Find the most recent relevant test log (regardless of window).
       const relevantLogs = processedLogs.filter((log) => matchesRequirement(req, log));
       const lastTest = relevantLogs[0] || null;
       let overdueLabel = null;

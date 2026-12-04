@@ -152,8 +152,9 @@ export async function saveEquipment(formData: FormData, id?: string) {
           }
         }
         if (named !== null) {
+          // Remove old rows before recreating unchanged identities, within the same transaction.
+          await tx.testRequirement.deleteMany({ where: { equipmentId: id } });
           updateData.requirements = {
-            deleteMany: {},
             create: [...requirementsData, ...namedRequirementData(named, existing.requirements, randomUUID)],
           };
         }

@@ -115,7 +115,7 @@ export default function BulkUploadForm() {
         {preview && (
           <div className="space-y-2">
             <p className="font-bold">Review {preview.length} equipment entries</p>
-            <p className="text-sm">Updates replace the requirements for frequencies supplied in the file; other frequencies and test history are retained.</p>
+            <p className="text-sm">Updates replace generic requirements for frequencies supplied in the file; named tests, other frequencies and test history are retained.</p>
             <ul className="divide-y max-h-96 overflow-y-auto border rounded">
               {preview.map((item) => (
                 <li key={item.id} className="p-3 text-sm">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import type { NamedRequirement } from "@/lib/named-tests";
 import { useQueryClient } from "@tanstack/react-query";
 import { saveEquipment, deleteEquipment, splitEquipmentGroup } from "../actions";
@@ -9,9 +9,7 @@ import { useRouter } from "next/navigation";
 import { ALLOWED_LOCATIONS } from "@/lib/constants";
 
 interface EquipmentFormProps {
-  initialData?: Equipment & {
-    requirements?: { frequency: string; type: string }[];
-  };
+  initialData?: Equipment;
 }
 
 export function EquipmentForm({ initialData }: EquipmentFormProps) {
@@ -27,6 +25,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
       type: r.type === "VISUAL" ? "VISUAL" : "FUNCTIONAL",
     })),
   );
+  const nextRowId = useRef(0);
   const updateNamed = (rowId: string, changes: Partial<NamedRequirement>) =>
     setNamed((rows) => rows.map((row) => row.rowId === rowId ? { ...row, ...changes } : row));
 
@@ -350,7 +349,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
               <button type="button" disabled={isPending} onClick={() => setNamed((rows) => rows.filter((r) => r.rowId !== row.rowId))} className="border rounded px-3 min-h-[44px]">Remove named test</button>
             </fieldset>
           ))}
-          <button type="button" disabled={named.length >= 40 || isPending} onClick={() => setNamed((rows) => [...rows, { rowId: crypto.randomUUID(), name: "", instructions: "", frequency: "WEEKLY", type: "VISUAL" }])} className="border rounded px-3 min-h-[44px]">Add named test</button>
+          <button type="button" disabled={named.length >= 40 || isPending} onClick={() => { const rowId = `new-${nextRowId.current++}`; setNamed((rows) => [...rows, { rowId, name: "", instructions: "", frequency: "WEEKLY", type: "VISUAL" }]); }} className="border rounded px-3 min-h-[44px]">Add named test</button>
         </section>
 
         <div className="pt-6">
