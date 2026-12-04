@@ -1,6 +1,7 @@
 "use client";
 
-import { useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import type { NamedRequirement } from "@/lib/named-tests";
 import { useQueryClient } from "@tanstack/react-query";
 import { saveEquipment, deleteEquipment, splitEquipmentGroup } from "../actions";
 import { Equipment } from "@/types/equipment";
@@ -8,9 +9,7 @@ import { useRouter } from "next/navigation";
 import { ALLOWED_LOCATIONS } from "@/lib/constants";
 
 interface EquipmentFormProps {
-  initialData?: Equipment & {
-    requirements?: { frequency: string; type: string }[];
-  };
+  initialData?: Equipment;
 }
 
 export function EquipmentForm({ initialData }: EquipmentFormProps) {
@@ -20,10 +19,21 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
   const queryClient = useQueryClient();
 
   const frequencies = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL"] as const;
+  const [named, setNamed] = useState<(NamedRequirement & { rowId: string })[]>(() =>
+    (initialData?.requirements ?? []).filter((r) => r.testKey).map((r) => ({
+      rowId: r.id, name: r.name || "", instructions: r.instructions || "", frequency: r.frequency,
+      type: r.type === "VISUAL" ? "VISUAL" : "FUNCTIONAL",
+    })),
+  );
+  const nextRowId = useRef(0);
+  const updateNamed = (rowId: string, changes: Partial<NamedRequirement>) =>
+    setNamed((rows) => rows.map((row) => row.rowId === rowId ? { ...row, ...changes } : row));
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
+    formData.set("namedRequirements", JSON.stringify(named));
+    if (initialData) formData.set("requirementSnapshot", JSON.stringify((initialData.requirements ?? []).map((r) => r.id).sort()));
     startTransition(async () => {
       try {
         const result = await saveEquipment(formData, initialData?.id);
@@ -297,7 +307,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             {frequencies.map((freq) => {
               const req = initialData?.requirements?.find(
-                (r) => r.frequency === freq,
+                (r) => r.frequency === freq && !r.testKey,
               );
               return (
                 <div key={freq}>
@@ -318,6 +328,30 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
             })}
           </div>
         </div>
+
+        <section className="space-y-3 border-t pt-4">
+          <h3 className="font-bold">Named tests</h3>
+          <p className="text-sm text-slate-600">Add separate recurring procedures. Only a recorded pass for the exact named test counts towards it. Editing its name, instructions, frequency or type requires a fresh test.</p>
+          {named.map((row, index) => (
+            <fieldset key={row.rowId} className="space-y-2 border rounded p-3">
+              <legend className="font-medium">Named test {index + 1}</legend>
+              <label className="block text-sm" htmlFor={`name-${row.rowId}`}>Test name</label>
+              <input id={`name-${row.rowId}`} value={row.name} required maxLength={120} onChange={(e) => updateNamed(row.rowId, { name: e.target.value })} className="w-full border rounded p-3 min-h-[44px]" />
+              <label className="block text-sm" htmlFor={`frequency-${row.rowId}`}>Frequency</label>
+              <select id={`frequency-${row.rowId}`} value={row.frequency} onChange={(e) => updateNamed(row.rowId, { frequency: e.target.value as NamedRequirement["frequency"] })} className="w-full border rounded p-3 min-h-[44px]">
+                {frequencies.map((frequency) => <option key={frequency} value={frequency}>{frequency}</option>)}
+              </select>
+              <label className="block text-sm" htmlFor={`type-${row.rowId}`}>Test type</label>
+              <select id={`type-${row.rowId}`} value={row.type} onChange={(e) => updateNamed(row.rowId, { type: e.target.value as NamedRequirement["type"] })} className="w-full border rounded p-3 min-h-[44px]">
+                <option value="VISUAL">Visual</option><option value="FUNCTIONAL">Functional</option>
+              </select>
+              <label className="block text-sm" htmlFor={`instructions-${row.rowId}`}>Instructions</label>
+              <textarea id={`instructions-${row.rowId}`} value={row.instructions} maxLength={2000} onChange={(e) => updateNamed(row.rowId, { instructions: e.target.value })} className="w-full border rounded p-3 min-h-[44px]" />
+              <button type="button" disabled={isPending} onClick={() => setNamed((rows) => rows.filter((r) => r.rowId !== row.rowId))} className="border rounded px-3 min-h-[44px]">Remove named test</button>
+            </fieldset>
+          ))}
+          <button type="button" disabled={named.length >= 40 || isPending} onClick={() => { const rowId = `new-${nextRowId.current++}`; setNamed((rows) => [...rows, { rowId, name: "", instructions: "", frequency: "WEEKLY", type: "VISUAL" }]); }} className="border rounded px-3 min-h-[44px]">Add named test</button>
+        </section>
 
         <div className="pt-6">
           <button

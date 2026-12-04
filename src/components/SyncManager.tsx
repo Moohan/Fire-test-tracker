@@ -38,6 +38,7 @@ export default function SyncManager() {
               notes: log.notes,
               timestamp: log.timestamp,
               testCode: log.testCode,
+              requirementKey: log.requirementKey,
               hoursUsed: log.hoursUsed,
             }),
           });

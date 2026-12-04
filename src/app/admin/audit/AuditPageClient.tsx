@@ -14,6 +14,7 @@ interface AuditLog {
   type: string;
   result: string;
   testCode: string | null;
+  testName?: string | null;
   hoursUsed: string | null;
   notes: string | null;
   equipment: {
@@ -240,7 +241,7 @@ export default function AuditPageClient({
                       </td>
                       <td className="px-4 py-4 text-sm">
                         <span className="bg-slate-100 px-2 py-0.5 rounded text-slate-700 text-xs font-bold uppercase">
-                          {log.type}
+                          {log.testName || log.type}
                         </span>
                       </td>
                       <td className="px-4 py-4 text-sm">

@@ -14,6 +14,7 @@ interface LogEntry {
   timestamp: string;
   type: string;
   testCode: string | null;
+  testName?: string | null;
   result: string;
   notes: string | null;
   hoursUsed: string | null;
@@ -92,7 +93,7 @@ export default function ReportsPage() {
         "Date",
         "Equipment ID",
         "Equipment Name",
-        "Test Code",
+        "Test Code / Name",
         "Result",
         "Notes",
         "Hours Used",
@@ -100,17 +101,18 @@ export default function ReportsPage() {
       ];
       const rows = logs.map((l) => [
         format(new Date(l.timestamp), "dd/MM/yyyy HH:mm"),
+        l.equipmentId,
         l.equipment.name,
-        l.testCode || l.type,
+        l.testName || l.testCode || l.type,
         l.result,
-        (l.notes || "").replace(/"/g, '""'),
+        l.notes || "",
         l.hoursUsed || "",
         l.user.fullName || l.user.username,
       ]);
 
       const csvContent = [
         headers.join(","),
-        ...rows.map((r) => r.map((cell) => `"${cell}"`).join(",")),
+        ...rows.map((r) => r.map((cell) => { const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(cell) ? "'" + cell : cell; return `"${safe.replace(/"/g, '""')}"`; }).join(",")),
       ].join("\n");
 
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -210,12 +212,14 @@ export default function ReportsPage() {
           lastY + 5,
         );
 
+        doc.text("Named tests are shown by their recorded test name.", 14, lastY + 10);
+
         autoTable(doc, {
-          startY: lastY + 10,
+          startY: lastY + 15,
           head: [
             [
               "Date",
-              "Test Code",
+              "Test Code / Name",
               "Result (P/F)",
               "Defects",
               "Actions/Hours Used",
@@ -226,7 +230,7 @@ export default function ReportsPage() {
           ],
           body: logs.map((log) => [
             format(new Date(log.timestamp), "dd/MM/yyyy"),
-            log.testCode || log.type.charAt(0),
+            log.testName || log.testCode || log.type.charAt(0),
             log.result.charAt(0),
             log.notes || "",
             log.hoursUsed || "",

@@ -28,6 +28,7 @@ vi.mock("@/lib/auth", () => ({
 type MockTx = {
   testLog: { create: ReturnType<typeof vi.fn> };
   equipment: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  testRequirement?: { findFirst: ReturnType<typeof vi.fn> };
 };
 
 describe("POST /api/tests/log", () => {
@@ -83,6 +84,25 @@ describe("POST /api/tests/log", () => {
     expect((await POST(req)).status).toBe(409);
     expect(mockTx.testLog.create).not.toHaveBeenCalled();
     expect(mockTx.equipment.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects a named test for a different equipment or outdated requirement", async () => {
+    const mockTx: MockTx = {
+      testLog: { create: vi.fn() },
+      equipment: { findUnique: vi.fn().mockResolvedValue({ status: "ON_RUN", removedAt: null }), update: vi.fn() },
+      testRequirement: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
+      return (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx);
+    });
+    const requirementKey = "b4a412cf-260f-4b6d-aed7-1bf9ecf37ee5";
+    const req = new Request("http://localhost/api/tests/log", {
+      method: "POST",
+      body: JSON.stringify({ equipmentId: "eq-1", type: "FUNCTIONAL", testCode: "NAMED", result: "PASS", requirementKey }),
+    });
+    expect((await POST(req)).status).toBe(409);
+    expect(mockTx.testRequirement?.findFirst).toHaveBeenCalledWith({ where: { equipmentId: "eq-1", testKey: requirementKey, name: { not: null } } });
+    expect(mockTx.testLog.create).not.toHaveBeenCalled();
   });
 
   it("should set status to OFF_RUN if result is FAIL", async () => {

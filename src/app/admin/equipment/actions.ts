@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { procedureExtension } from "@/lib/procedure-file";
+import { namedRequirementsSchema, namedRequirementData } from "@/lib/named-tests";
 
 const EquipmentSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -99,6 +100,9 @@ export async function saveEquipment(formData: FormData, id?: string) {
       } => r !== null,
     );
 
+  const rawNamed = formData.get("namedRequirements");
+  const named = rawNamed === null ? null : namedRequirementsSchema.parse(JSON.parse(String(rawNamed)));
+
   if (procedureFile && procedureFile.size > 0) {
     const bytes = Buffer.from(await procedureFile.arrayBuffer());
     const extension = procedureExtension(bytes);
@@ -129,15 +133,19 @@ export async function saveEquipment(formData: FormData, id?: string) {
       const updateData: Prisma.EquipmentUpdateInput = {
         ...commonData,
         requirements: {
-          deleteMany: {},
+          deleteMany: { testKey: null },
           create: requirementsData,
         },
       };
       await prisma.$transaction(async (tx) => {
         const existing = await tx.equipment.findUniqueOrThrow({
           where: { id },
-          select: { removedAt: true, procedurePath: true, _count: { select: { individualAssets: true } } },
+          select: { removedAt: true, procedurePath: true, requirements: true, _count: { select: { individualAssets: true } } },
         });
+        const snapshot = formData.get("requirementSnapshot");
+        if (named !== null && snapshot !== JSON.stringify(existing.requirements.map((r) => r.id).sort())) {
+          throw new Error("Testing requirements changed since this form was opened. Reload before saving.");
+        }
         if (existing._count.individualAssets) {
           if (!isGroup || !removedAt) {
             throw new Error("A split group must remain a retired group.");
@@ -146,6 +154,13 @@ export async function saveEquipment(formData: FormData, id?: string) {
           if (existing.removedAt?.toISOString().slice(0, 10) === removedAt) {
             updateData.removedAt = existing.removedAt;
           }
+        }
+        if (named !== null) {
+          // Remove old rows before recreating unchanged identities, within the same transaction.
+          await tx.testRequirement.deleteMany({ where: { equipmentId: id } });
+          updateData.requirements = {
+            create: [...requirementsData, ...namedRequirementData(named, existing.requirements, randomUUID)],
+          };
         }
         previousProcedurePath = existing.procedurePath;
         updateData.procedurePath = procedurePath ?? existing.procedurePath;
@@ -156,7 +171,7 @@ export async function saveEquipment(formData: FormData, id?: string) {
         ...commonData,
         externalId: randomUUID(),
         requirements: {
-          create: requirementsData,
+          create: [...requirementsData, ...namedRequirementData(named ?? [], [], randomUUID)],
         },
       };
       await prisma.equipment.create({
@@ -253,7 +268,7 @@ export async function splitEquipmentGroup(id: string, input: string) {
           trackHours: group.trackHours,
           statutoryExamination: group.statutoryExamination,
           requirements: {
-            create: group.requirements.map(({ frequency, type }) => ({ frequency, type })),
+            create: group.requirements.map(({ frequency, type, name, instructions, testKey }) => ({ frequency, type, name, instructions, testKey: testKey ? randomUUID() : null })),
           },
         },
       });

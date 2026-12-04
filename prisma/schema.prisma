@@ -45,6 +45,9 @@ model TestRequirement {
   equipmentId String
   frequency   String
   type        String
+  name        String?
+  instructions String?
+  testKey     String?   @unique
   equipment   Equipment @relation(fields: [equipmentId], references: [id])
 }
 
@@ -56,6 +59,8 @@ model TestLog {
   type        String
   result      String
   testCode    String?
+  requirementKey String?
+  testName    String?
   hoursUsed   String?
   notes       String?
   user        User      @relation(fields: [userId], references: [id])

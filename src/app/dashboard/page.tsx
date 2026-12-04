@@ -38,6 +38,9 @@ interface EquipmentItem {
   isGroup?: boolean;
   requirementsProvisional?: boolean;
   compliance: Array<{
+    id?: string;
+    name?: string | null;
+    testKey?: string | null;
     frequency: string;
     type: string;
     status: "PASSED" | "FAILED" | "OVERDUE" | "OUTSTANDING";
@@ -242,12 +245,12 @@ function DashboardContent() {
                 {item.compliance.length > 0 ? (
                   item.compliance.map((c, idx) => (
                     <div
-                      key={idx}
+                      key={c.id || idx}
                       className="flex flex-col bg-slate-50/50 p-2 rounded border border-slate-100"
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold text-slate-600 uppercase tracking-tighter">
-                          {c.frequency} {c.type}
+                          {c.frequency} {c.name || c.type}
                         </span>
                         <div
                           className={`w-2.5 h-2.5 rounded-full shadow-sm ${getStatusColor(c.status)}`}
