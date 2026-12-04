@@ -8,6 +8,7 @@ import {
   TestingWindow,
 } from "@/lib/testing-windows";
 import { Frequency } from "@/types/equipment";
+import { matchesRequirement, satisfiesRequirement } from "@/lib/named-tests";
 import {
   differenceInWeeks,
   differenceInMonths,
@@ -84,19 +85,8 @@ export async function GET() {
       })
     );
 
-    // ⚡ Optimization: Pre-filter relevant logs for each test type once per equipment
-    const logsByType = {
-      VISUAL: processedLogs.filter(log =>
-        log.type === "VISUAL" || log.type === "FUNCTIONAL" || log.type === "ACCEPTANCE"
-      ),
-      FUNCTIONAL: processedLogs.filter(log =>
-        log.type === "FUNCTIONAL" || log.type === "ACCEPTANCE"
-      )
-    };
-
     const compliance = item.requirements.map((req) => {
       const freq = req.frequency as Frequency;
-      const type = req.type as keyof typeof logsByType;
 
       // ⚡ Address Review: Guard against unsupported frequencies
       let windows = windowCache[freq];
@@ -114,29 +104,23 @@ export async function GET() {
         logsInPrev = logsByFrequency[freq].previous;
       }
 
-      const hasFailInCurrent = logsInCurrent.some(log => log.result === "FAIL");
-
-      const isSatisfied = (logs: typeof processedLogs, testType: string) => {
-        if (testType === "VISUAL") {
-          return logs.some(log =>
-            log.result === "PASS" && (log.type === "VISUAL" || log.type === "FUNCTIONAL" || log.type === "ACCEPTANCE")
-          );
-        } else if (testType === "FUNCTIONAL") {
-          return logs.some(log =>
-            log.result === "PASS" && (log.type === "FUNCTIONAL" || log.type === "ACCEPTANCE")
-          );
-        }
-        return false;
-      };
-
-      const currentSatisfied = isSatisfied(logsInCurrent, req.type);
-      const prevSatisfied = isSatisfied(logsInPrev, req.type);
+      const relevantCurrent = logsInCurrent.filter((log) => matchesRequirement(req, log));
+      const hasFailInCurrent = relevantCurrent.some((log) => log.result === "FAIL");
+      const currentSatisfied = req.testKey
+        ? !!relevantCurrent[0] && satisfiesRequirement(req, relevantCurrent[0])
+        : relevantCurrent.some((log) => satisfiesRequirement(req, log));
+      const relevantPrevious = logsInPrev.filter((log) => matchesRequirement(req, log));
+      const prevSatisfied = req.testKey
+        ? !!relevantPrevious[0] && satisfiesRequirement(req, relevantPrevious[0])
+        : relevantPrevious.some((log) => satisfiesRequirement(req, log));
 
       let status: "PASSED" | "FAILED" | "OVERDUE" | "OUTSTANDING";
 
-      if (currentSatisfied) {
+      if (item.status === "OFF_RUN") {
+        status = "FAILED";
+      } else if (currentSatisfied) {
         status = "PASSED";
-      } else if (hasFailInCurrent || item.status === "OFF_RUN") {
+      } else if (hasFailInCurrent) {
         status = "FAILED";
       } else if (!prevSatisfied) {
         status = "OVERDUE";
@@ -145,7 +129,7 @@ export async function GET() {
       }
 
       // Find the most recent relevant test log (regardless of window) using pre-filtered lists
-      const relevantLogs = logsByType[type] || [];
+      const relevantLogs = processedLogs.filter((log) => matchesRequirement(req, log));
       const lastTest = relevantLogs[0] || null;
       let overdueLabel = null;
 
@@ -186,14 +170,17 @@ export async function GET() {
       }
 
       return {
+        id: req.id,
+        name: req.name,
+        testKey: req.testKey,
         frequency: freq,
         type: req.type,
         status,
-        satisfied: currentSatisfied,
+        satisfied: currentSatisfied && item.status !== "OFF_RUN",
         hasFail: hasFailInCurrent,
         windowId: windows.current.id,
         lastTest:
-          status === "PASSED" || status === "FAILED"
+          lastTest && (status === "PASSED" || status === "FAILED")
             ? {
                 timestamp: lastTest?.timestamp,
                 user: lastTest?.user,

@@ -33,6 +33,9 @@ function toEquipmentInitialData(raw: EquipmentWithRequirements): Equipment {
       equipmentId: r.equipmentId,
       frequency: r.frequency as Frequency,
       type: r.type as TestType,
+      name: r.name,
+      instructions: r.instructions,
+      testKey: r.testKey,
     })),
   };
 }

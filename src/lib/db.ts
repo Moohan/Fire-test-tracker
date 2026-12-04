@@ -7,6 +7,7 @@ export interface PendingTestLog {
   equipmentId: string;
   type: string;
   testCode?: string;
+  requirementKey?: string;
   result: "PASS" | "FAIL";
   hoursUsed?: string;
   notes?: string;

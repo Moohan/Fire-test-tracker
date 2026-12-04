@@ -88,6 +88,8 @@ export async function DELETE(req: Request) {
           metadata: JSON.stringify({
             equipmentId: log.equipmentId,
             type: log.type,
+            requirementKey: log.requirementKey,
+            testName: log.testName,
             result: log.result,
             timestamp: log.timestamp,
           }),

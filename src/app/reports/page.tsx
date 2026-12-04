@@ -14,6 +14,7 @@ interface LogEntry {
   timestamp: string;
   type: string;
   testCode: string | null;
+  testName?: string | null;
   result: string;
   notes: string | null;
   hoursUsed: string | null;
@@ -100,8 +101,9 @@ export default function ReportsPage() {
       ];
       const rows = logs.map((l) => [
         format(new Date(l.timestamp), "dd/MM/yyyy HH:mm"),
+        l.equipmentId,
         l.equipment.name,
-        l.testCode || l.type,
+        (l.testName || l.testCode || l.type).replace(/"/g, '""'),
         l.result,
         (l.notes || "").replace(/"/g, '""'),
         l.hoursUsed || "",
@@ -226,7 +228,7 @@ export default function ReportsPage() {
           ],
           body: logs.map((log) => [
             format(new Date(log.timestamp), "dd/MM/yyyy"),
-            log.testCode || log.type.charAt(0),
+            log.testName || log.testCode || log.type.charAt(0),
             log.result.charAt(0),
             log.notes || "",
             log.hoursUsed || "",

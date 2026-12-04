@@ -7,6 +7,9 @@ export interface EquipmentRequirement {
   equipmentId: string;
   frequency: Frequency;
   type: TestType;
+  name?: string | null;
+  instructions?: string | null;
+  testKey?: string | null;
 }
 
 export interface Equipment {

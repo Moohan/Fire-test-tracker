@@ -8,6 +8,7 @@ const LogSchema = z.object({
   equipmentId: z.string(),
   type: z.string().min(1),
   testCode: z.string().optional(),
+  requirementKey: z.string().uuid().optional(),
   result: z.enum(["PASS", "FAIL"]),
   hoursUsed: z.string().optional(),
   notes: z.string().optional(),
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { equipmentId, type, testCode, result, hoursUsed, notes, timestamp } =
+    const { equipmentId, type, testCode, result, hoursUsed, notes, timestamp, requirementKey } =
       validated.data;
 
     const result_log = await prisma.$transaction(async (tx) => {
@@ -49,13 +50,23 @@ export async function POST(req: Request) {
         throw new Error("EQUIPMENT_RETIRED");
       }
 
+      const named = requirementKey ? await tx.testRequirement.findFirst({
+        where: { equipmentId, testKey: requirementKey, name: { not: null } },
+      }) : null;
+      if (requirementKey && (!named || named.type !== type || !["VISUAL", "FUNCTIONAL"].includes(named.type))) {
+        throw new Error("NAMED_REQUIREMENT_CHANGED");
+      }
+      if (!requirementKey && testCode === "NAMED") throw new Error("NAMED_REQUIREMENT_CHANGED");
+
       // 2. Create the log entry
       const log = await tx.testLog.create({
         data: {
           equipmentId,
           userId: session.user.id,
           type,
-          testCode,
+          testCode: named ? "NAMED" : testCode,
+          requirementKey: named?.testKey,
+          testName: named?.name,
           result,
           hoursUsed,
           notes,
@@ -92,6 +103,9 @@ export async function POST(req: Request) {
     }
     if (error instanceof Error && error.message === "EQUIPMENT_RETIRED") {
       return NextResponse.json({ error: "Equipment has been retired" }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === "NAMED_REQUIREMENT_CHANGED") {
+      return NextResponse.json({ error: "Named test has changed or is not assigned to this equipment. Refresh and record the correct test." }, { status: 409 });
     }
     console.error("Failed to log test:", error);
     return NextResponse.json(

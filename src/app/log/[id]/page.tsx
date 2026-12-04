@@ -57,6 +57,8 @@ export default function LogTestPage() {
     },
   });
 
+  const selectedNamed = item?.requirements.find((r) => r.testKey && testCode === `named:${r.testKey}`);
+
   const canMarkRemoved = useMemo(() => {
     return ["ADMIN", "WC", "CC"].includes(session?.user?.role || "");
   }, [session]);
@@ -97,12 +99,17 @@ export default function LogTestPage() {
     setIsSubmitting(true);
     setError(null);
 
+    if (testCode.startsWith("named:") && !selectedNamed) {
+      setError("Named test has changed. Select a current test.");
+      setIsSubmitting(false);
+      return;
+    }
     const selectedTest = TEST_CODES.find((t) => t.code === testCode);
 
     // Determine type based on requirements if possible, fallback to default
-    let finalType: string = selectedTest?.type || "VISUAL";
+    let finalType: string = selectedNamed?.type || selectedTest?.type || "VISUAL";
 
-    if (item?.requirements) {
+    if (!selectedNamed && item?.requirements) {
       const freqMapping: Record<string, string> = {
         W: "WEEKLY",
         M: "MONTHLY",
@@ -111,7 +118,7 @@ export default function LogTestPage() {
       };
       const freq = freqMapping[testCode];
       if (freq) {
-        const req = item.requirements.find((r) => r.frequency === freq);
+        const req = item.requirements.find((r) => r.frequency === freq && !r.testKey);
         if (req && req.type !== "NONE") {
           finalType = req.type;
         }
@@ -121,7 +128,8 @@ export default function LogTestPage() {
     const payload = {
       equipmentId: id,
       type: finalType,
-      testCode,
+      testCode: selectedNamed ? "NAMED" : testCode,
+      requirementKey: selectedNamed?.testKey || undefined,
       result,
       hoursUsed: item?.trackHours ? hoursUsed : undefined,
       notes,
@@ -249,6 +257,18 @@ export default function LogTestPage() {
                 ))}
               </div>
             </div>
+
+            {item.requirements?.some((r) => r.testKey) && (
+              <div className="space-y-2">
+                <h2 className="text-sm font-bold text-slate-700 uppercase">Named tests</h2>
+                {item.requirements.filter((r) => r.testKey).map((r) => (
+                  <button key={r.id} type="button" aria-pressed={testCode === `named:${r.testKey}`} onClick={() => setTestCode(`named:${r.testKey}`)} className={`block w-full text-left border rounded p-3 min-h-[44px] ${testCode === `named:${r.testKey}` ? "bg-sfrs-red text-white" : "bg-white"}`}>
+                    {r.name} ({r.frequency.toLowerCase()})
+                  </button>
+                ))}
+                {selectedNamed?.instructions && <p className="whitespace-pre-wrap text-sm bg-slate-50 p-3 rounded">{selectedNamed.instructions}</p>}
+              </div>
+            )}
 
             <div>
               <label className="block text-sm font-bold text-slate-700 uppercase tracking-wider mb-2">

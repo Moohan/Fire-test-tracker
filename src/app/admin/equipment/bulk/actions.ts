@@ -71,7 +71,7 @@ export async function bulkUploadEquipment(formData: FormData) {
           if (existing) {
             await db.equipment.update({
               where: { id: existing.id },
-              data: { ...data, requirements: { deleteMany: { frequency: { in: supplied.map((r) => r.frequency) } }, create: requirements } },
+              data: { ...data, requirements: { deleteMany: { testKey: null, frequency: { in: supplied.map((r) => r.frequency) } }, create: requirements } },
             });
           } else {
             await db.equipment.create({ data: { ...data, requirements: { create: requirements } } });
