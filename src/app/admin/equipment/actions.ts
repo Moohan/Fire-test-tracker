@@ -142,8 +142,10 @@ export async function saveEquipment(formData: FormData, id?: string) {
           if (!isGroup || !removedAt) {
             throw new Error("A split group must remain a retired group.");
           }
-          // The form contains a date, not the original retirement timestamp.
-          updateData.removedAt = existing.removedAt;
+          // Preserve the exact timestamp when the calendar date is unchanged.
+          if (existing.removedAt?.toISOString().slice(0, 10) === removedAt) {
+            updateData.removedAt = existing.removedAt;
+          }
         }
         previousProcedurePath = existing.procedurePath;
         updateData.procedurePath = procedurePath ?? existing.procedurePath;
