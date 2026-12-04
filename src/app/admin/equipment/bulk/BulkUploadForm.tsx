@@ -1,12 +1,18 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { MAX_IMPORT_BYTES, MAX_IMPORT_ROWS } from "@/lib/equipment-import";
 import { bulkUploadEquipment } from "./actions";
 
 export default function BulkUploadForm() {
   const [isPending, setIsPending] = useState(false);
-  const [results, setResults] = useState<{ success: number; errors: string[] } | null>(null);
+  const queryClient = useQueryClient();
+  const [results, setResults] = useState<number | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof bulkUploadEquipment>>["preview"]>(null);
+  const [previewToken, setPreviewToken] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -14,11 +20,34 @@ export default function BulkUploadForm() {
     setIsPending(true);
     setResults(null);
     setError(null);
+    setWarning(null);
 
     const formData = new FormData(e.currentTarget);
+    const file = formData.get("file");
+    if (file instanceof File && file.size > MAX_IMPORT_BYTES) {
+      setError("CSV files must be 256 KiB or smaller.");
+      setIsPending(false);
+      return;
+    }
+    const confirming = preview !== null;
+    formData.set("mode", confirming ? "import" : "preview");
+    if (previewToken) formData.set("previewToken", previewToken);
     try {
       const res = await bulkUploadEquipment(formData);
-      setResults(res);
+      if (res.error) {
+        setError(res.error);
+        setPreview(null);
+        setPreviewToken(null);
+      } else if (confirming) {
+        setResults(res.success);
+        setWarning(res.warning);
+        void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
+        setPreview(null);
+        setPreviewToken(null);
+      } else {
+        setPreview(res.preview);
+        setPreviewToken(res.token);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "An unexpected error occurred");
     } finally {
@@ -41,20 +70,11 @@ export default function BulkUploadForm() {
         </div>
       )}
 
-      {results && (
+      {results !== null && (
         <div className="p-4 bg-slate-50 border border-slate-200 rounded-md space-y-2">
           <p className="font-bold text-slate-900">Upload Complete</p>
-          <p className="text-sm text-slate-600">Successfully processed {results.success} items.</p>
-          {results.errors.length > 0 && (
-            <div className="mt-2">
-              <p className="text-xs font-bold text-sfrs-red uppercase tracking-wider mb-1">Errors ({results.errors.length}):</p>
-              <ul className="text-xs text-sfrs-red list-disc ml-4 max-h-40 overflow-y-auto">
-                {results.errors.map((err, i) => (
-                  <li key={i}>{err}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <p className="text-sm text-slate-600">Successfully processed {results} items.</p>
+          {warning && <p className="text-sm text-amber-700">{warning}</p>}
         </div>
       )}
 
@@ -75,7 +95,7 @@ export default function BulkUploadForm() {
             >
               <div className="flex flex-col items-center justify-center pt-5 pb-6">
                 <p className="mb-2 text-sm text-slate-500 font-medium">Click to upload or drag and drop</p>
-                <p className="text-xs text-slate-400">CSV files only</p>
+                <p className="text-xs text-slate-400">CSV files only · maximum {MAX_IMPORT_ROWS} rows, 256 KiB</p>
               </div>
               <input
                 id="file"
@@ -85,18 +105,39 @@ export default function BulkUploadForm() {
                 className="sr-only"
                 required
                 ref={fileInputRef}
+                disabled={isPending}
+                onChange={() => { setPreview(null); setPreviewToken(null); setResults(null); setError(null); }}
               />
             </label>
           </div>
         </div>
 
+        {preview && (
+          <div className="space-y-2">
+            <p className="font-bold">Review {preview.length} equipment entries</p>
+            <p className="text-sm">Updates replace the requirements for frequencies supplied in the file; other frequencies and test history are retained.</p>
+            <ul className="divide-y max-h-96 overflow-y-auto border rounded">
+              {preview.map((item) => (
+                <li key={item.id} className="p-3 text-sm">
+                  <strong>{item.action}: {item.name}</strong> ({item.id})<br />
+                  {item.location} {item.isGroup ? " · Group" : ""} {item.provisional ? " · Provisional" : ""}<br />
+                  {item.previousName && <p>Previously: {item.previousName} (local ID: {item.previousLocalId}; SFRS ID: {item.previousSfrsId || "none"})</p>}
+                  <p>SFRS ID: {item.sfrsId || "none"}</p>
+                  <p>Manufacturer ID: {item.previousName ? `${item.previousMfrId || "none"} → ` : ""}{item.mfrId || "none"}</p>
+                  {item.requirements || "No changes to test frequencies supplied"}
+                </li>
+              ))}
+            </ul>
+            <button type="button" onClick={() => { setPreview(null); setPreviewToken(null); }} disabled={isPending} className="min-h-[44px] border rounded px-4">Cancel preview</button>
+          </div>
+        )}
         <div className="pt-6 border-t border-slate-100">
           <button
             type="submit"
             disabled={isPending}
             className="w-full bg-sfrs-red text-white font-bold py-4 px-6 rounded-md shadow-lg hover:bg-sfrs-red/90 active:scale-[0.98] transition-all min-h-[44px] disabled:opacity-50"
           >
-            {isPending ? "Processing..." : "Upload and Process"}
+            {isPending ? "Processing..." : preview ? "Confirm import" : "Preview import"}
           </button>
         </div>
       </form>

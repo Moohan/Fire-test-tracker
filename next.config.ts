@@ -11,7 +11,7 @@ const withPWA = withPWAInit({
         urlPattern: /^\/procedures\/.*$/,
         handler: 'CacheFirst',
         options: {
-          cacheName: 'eic-procedures-v1',
+          cacheName: 'eic-procedures-v2',
           expiration: {
             maxEntries: 100,
             maxAgeSeconds: 30 * 24 * 60 * 60, // 30 Days
@@ -27,7 +27,16 @@ const withPWA = withPWAInit({
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  /* config options here */
+  async headers() {
+    return [{
+      source: "/procedures/:path*",
+      headers: [
+        { key: "Content-Disposition", value: "attachment" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "Content-Security-Policy", value: "sandbox; default-src \'none\'" },
+      ],
+    }];
+  },
 };
 
 export default withPWA(nextConfig);

@@ -1,7 +1,8 @@
 "use client";
 
 import { useTransition } from "react";
-import { saveEquipment, deleteEquipment } from "../actions";
+import { useQueryClient } from "@tanstack/react-query";
+import { saveEquipment, deleteEquipment, splitEquipmentGroup } from "../actions";
 import { Equipment } from "@/types/equipment";
 import { useRouter } from "next/navigation";
 import { ALLOWED_LOCATIONS } from "@/lib/constants";
@@ -16,6 +17,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
   const [isPending, startTransition] = useTransition();
   const [isDeleting, startDeletingTransition] = useTransition();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const frequencies = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL"] as const;
 
@@ -26,11 +28,28 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
       try {
         const result = await saveEquipment(formData, initialData?.id);
         if (result.success) {
+          void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
           router.push("/admin/equipment");
           router.refresh();
         }
       } catch (error: unknown) {
         alert(error instanceof Error ? error.message : "An error occurred");
+      }
+    });
+  };
+
+  const handleSplit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!initialData?.id || !confirm("Replace the whole group with these individual assets? Group history stays separate; reattach any procedure files to the new assets.")) return;
+    const ids = String(new FormData(e.currentTarget).get("assetIds") || "");
+    startTransition(async () => {
+      try {
+        await splitEquipmentGroup(initialData.id, ids);
+        void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
+        router.push("/admin/equipment");
+        router.refresh();
+      } catch (error: unknown) {
+        alert(error instanceof Error ? error.message : "Unable to split group");
       }
     });
   };
@@ -48,6 +67,7 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
       try {
         const result = await deleteEquipment(initialData.id);
         if (result.success) {
+          void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
           router.push("/admin/equipment");
           router.refresh();
         }
@@ -117,20 +137,29 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
             >
               Location
             </label>
-            <select
+            <input
               name="location"
               id="location"
+              list="equipment-locations"
               defaultValue={initialData?.location || ""}
-              className="mt-1 block w-full border border-slate-300 rounded-md shadow-sm p-3 min-h-[44px] bg-white"
-            >
-              <option value="">Select Location (Optional)</option>
-              {ALLOWED_LOCATIONS.map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
+              className="mt-1 block w-full border border-slate-300 rounded-md shadow-sm p-3 min-h-[44px]"
+            />
+            <datalist id="equipment-locations">
+              {ALLOWED_LOCATIONS.map((loc) => <option key={loc} value={loc} />)}
+            </datalist>
           </div>
+
+          <label className="flex items-center gap-3 min-h-[44px]">
+            <input type="checkbox" name="isGroup" value="true" defaultChecked={initialData?.isGroup} />
+            Equipment group (rather than individual asset)
+          </label>
+          <label className="flex items-center gap-3 min-h-[44px]">
+            <input type="checkbox" name="requirementsProvisional" value="true" defaultChecked={initialData?.requirementsProvisional} />
+            Testing requirements provisional — not verified against SFRS instructions
+          </label>
+          {initialData?.sourceGroupId && (
+            <p className="text-sm">Created from a group. <a className="inline-flex items-center min-h-[44px] min-w-[44px] px-2 underline" href={`/admin/equipment/${initialData.sourceGroupId}`}>View original group</a>.</p>
+          )}
 
           {initialData && (
             <div>
@@ -231,12 +260,13 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
               htmlFor="procedureFile"
               className="block text-sm font-medium text-slate-700 uppercase tracking-wider"
             >
-              Procedure File (PDF/Image)
+              Procedure File (PDF, PNG or JPEG)
             </label>
             <input
               type="file"
               name="procedureFile"
               id="procedureFile"
+              accept=".pdf,.png,.jpg,.jpeg"
               className="mt-1 block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100 min-h-[44px]"
             />
             {initialData?.procedurePath && (
@@ -303,6 +333,16 @@ export function EquipmentForm({ initialData }: EquipmentFormProps) {
           </button>
         </div>
       </form>
+
+      {initialData?.isGroup && !initialData.removedAt && initialData.status === "ON_RUN" && (
+        <form onSubmit={handleSplit} className="space-y-3 border-t pt-4">
+          <h3 className="font-bold">Split group into individual assets</h3>
+          <p className="text-sm">Enter every replacement asset&apos;s SFRS ID, one per line. The original group will be retired with its history intact. New assets inherit testing requirements, not test results. Attach procedure files separately.</p>
+          <label htmlFor="assetIds">SFRS IDs</label>
+          <textarea id="assetIds" name="assetIds" required rows={4} className="block w-full border rounded p-3" />
+          <button type="submit" disabled={isPending || isDeleting} className="min-h-[44px] border rounded px-4">Split and retire group</button>
+        </form>
+      )}
 
       {initialData && (
         <div className="pt-4 border-t border-slate-200">

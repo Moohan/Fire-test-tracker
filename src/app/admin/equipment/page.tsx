@@ -72,7 +72,7 @@ export default async function AdminEquipmentPage() {
                       {item.name}
                     </span>
                     <span className="text-xs text-slate-500">
-                      {item.location}
+                      {item.location}{item.isGroup ? " · Group" : ""}{item.requirementsProvisional ? " · Provisional requirements" : ""}{item.removedAt ? " · Retired" : ""}
                     </span>
                   </div>
                   <div className="flex items-center space-x-4 ml-4">

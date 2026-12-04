@@ -3,160 +3,96 @@
 import { prisma } from "@/lib/prisma";
 import { ensureAdmin } from "@/lib/authorization";
 import { revalidatePath } from "next/cache";
-import Papa from "papaparse";
-import { z } from "zod";
-import { Prisma } from "@prisma/client";
-import { randomUUID } from "crypto";
-
-const TestTypeSchema = z.enum(["NONE", "VISUAL", "FUNCTIONAL"]);
-
-const CSVRowSchema = z.object({
-  Equipment_ID: z.string().min(1, "Equipment_ID is required"),
-  Name: z.string().min(1, "Name is required"),
-  Location: z.string().optional().nullable(),
-  SFRS_ID: z.string().optional().nullable(),
-  Manufacturer_ID: z.string().optional().nullable(),
-  Weekly_Test_Type: TestTypeSchema.default("NONE"),
-  Monthly_Test_Type: TestTypeSchema.default("NONE"),
-  Quarterly_Test_Type: TestTypeSchema.default("NONE"),
-  Annual_Test_Type: TestTypeSchema.default("NONE"),
-});
-
-interface RawCSVRow {
-  Equipment_ID?: string;
-  Name?: string;
-  Location?: string;
-  SFRS_ID?: string;
-  Manufacturer_ID?: string;
-  Weekly_Test_Type?: string;
-  Monthly_Test_Type?: string;
-  Quarterly_Test_Type?: string;
-  Annual_Test_Type?: string;
-}
+import { createHash } from "crypto";
+import { MAX_IMPORT_BYTES, ImportValidationError, importRequirements, matchImportEquipment, parseEquipmentCSV, suppliedRequirements } from "@/lib/equipment-import";
 
 export async function bulkUploadEquipment(formData: FormData) {
   await ensureAdmin();
+  const file = formData.get("file");
+  const preview = formData.get("mode") === "preview";
+  try {
+    if (!(file instanceof File) || !file.size) throw new ImportValidationError("No file uploaded");
+    if (file.size > MAX_IMPORT_BYTES) throw new ImportValidationError("CSV files must be 256 KiB or smaller.");
+    const csv = await file.text();
+    const rows = parseEquipmentCSV(csv);
 
-  const file = formData.get("file") as File;
-  if (!file || file.size === 0) {
-    throw new Error("No file uploaded");
-  }
-
-  const csvString = await file.text();
-  const parsed = Papa.parse(csvString, {
-    header: true,
-    skipEmptyLines: true,
-  });
-
-  if (parsed.errors.length > 0) {
-    throw new Error(`CSV Parsing Error: ${parsed.errors[0].message}`);
-  }
-
-  const results = {
-    success: 0,
-    errors: [] as string[],
-  };
-
-  for (const rawRow of parsed.data as RawCSVRow[]) {
-    try {
-      const normalizedRow = Object.fromEntries(
-        Object.entries(rawRow as Record<string, string>).map(([k, v]) => [
-          k,
-          k.endsWith("_Test_Type") ? (v || "NONE").toUpperCase() : v,
-        ]),
-      );
-
-      const validatedFields = CSVRowSchema.safeParse(normalizedRow);
-
-      if (!validatedFields.success) {
-        const errorDetails = validatedFields.error.issues
-          .map((e) => `${e.path.join(".")}: ${e.message}`)
-          .join(", ");
-        results.errors.push(
-          `Validation error for ID ${rawRow.Equipment_ID || "unknown"}: ${errorDetails}`,
-        );
-        continue;
-      }
-
-      const row = validatedFields.data;
-
-      const requirements: { frequency: "WEEKLY" | "MONTHLY" | "QUARTERLY" | "ANNUAL"; type: "VISUAL" | "FUNCTIONAL" }[] = [];
-      if (row.Weekly_Test_Type !== "NONE") {
-        requirements.push({ frequency: "WEEKLY", type: row.Weekly_Test_Type as "VISUAL" | "FUNCTIONAL" });
-      }
-      if (row.Monthly_Test_Type !== "NONE") {
-        requirements.push({
-          frequency: "MONTHLY",
-          type: row.Monthly_Test_Type as "VISUAL" | "FUNCTIONAL",
-        });
-      }
-      if (row.Quarterly_Test_Type !== "NONE") {
-        requirements.push({
-          frequency: "QUARTERLY",
-          type: row.Quarterly_Test_Type as "VISUAL" | "FUNCTIONAL",
-        });
-      }
-      if (row.Annual_Test_Type !== "NONE") {
-        requirements.push({ frequency: "ANNUAL", type: row.Annual_Test_Type as "VISUAL" | "FUNCTIONAL" });
-      }
-
-      const equipment = await prisma.equipment.findUnique({
-        where: { sfrsId: row.SFRS_ID || row.Equipment_ID },
-        select: { id: true },
+    const result = await prisma.$transaction(async (db) => {
+      const localIds = rows.map((row) => row.Equipment_ID);
+      const officialIds = rows.flatMap((row) => row.SFRS_ID ? [row.SFRS_ID] : []);
+      const inventory = await db.equipment.findMany({
+        where: { OR: [{ externalId: { in: localIds } }, { sfrsId: { in: [...localIds, ...officialIds] } }] },
+        include: { requirements: { orderBy: { id: "asc" } }, _count: { select: { individualAssets: true } } },
+        orderBy: { id: "asc" },
       });
-
-      const commonData = {
-        name: row.Name,
-        location: row.Location || null,
-        sfrsId: row.SFRS_ID || row.Equipment_ID,
-        mfrId: row.Manufacturer_ID || null,
-      };
-
-      if (equipment) {
-        await prisma.$transaction([
-          prisma.testRequirement.deleteMany({
-            where: { equipmentId: equipment.id },
-          }),
-          prisma.equipment.update({
-            where: { id: equipment.id },
-            data: {
-              ...commonData,
-              requirements: {
-                create: requirements,
-              },
-            } as Prisma.EquipmentUpdateInput,
-          }),
-        ]);
-      } else {
-        await prisma.equipment.create({
-          data: {
-            ...commonData,
-            externalId: randomUUID(),
-            requirements: {
-              create: requirements,
-            },
-          } as Prisma.EquipmentCreateInput,
-        });
+      const matched = new Set<string>();
+      const plan = rows.map((row) => {
+        const existing = matchImportEquipment(row, inventory);
+        if (existing && matched.has(existing.id)) {
+          throw new ImportValidationError(`Repeated equipment: ${row.Equipment_ID}`);
+        }
+        if (existing) matched.add(existing.id);
+        const data = {
+          externalId: row.Equipment_ID,
+          name: row.Name,
+          location: row.Location === undefined ? existing?.location ?? null : row.Location || null,
+          sfrsId: row.SFRS_ID || existing?.sfrsId || null,
+          mfrId: row.Manufacturer_ID === undefined ? existing?.mfrId ?? null : row.Manufacturer_ID || null,
+          isGroup: row.Is_Group ?? existing?.isGroup ?? false,
+          requirementsProvisional: row.Requirements_Provisional ?? existing?.requirementsProvisional ?? false,
+        };
+        return { existing, data, requirements: importRequirements(row), supplied: suppliedRequirements(row) };
+      });
+      // Resolve every row against the same snapshot before making any writes.
+      const resultingOfficialIds = plan.flatMap(({ data }) => data.sfrsId ? [data.sfrsId] : []);
+      if (new Set(resultingOfficialIds).size !== resultingOfficialIds.length) {
+        throw new ImportValidationError("Multiple rows resolve to the same SFRS ID.");
       }
-      results.success++;
-    } catch (e: unknown) {
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === "P2002"
-      ) {
-        const target = (e.meta?.target as string[]) || [];
-        results.errors.push(
-          `Duplicate field violation for ID ${rawRow.Equipment_ID}: ${target.join(", ")} already exists`,
-        );
-      } else {
-        const errorMessage = e instanceof Error ? e.message : String(e);
-        results.errors.push(
-          `Error processing ID ${rawRow.Equipment_ID || "unknown"}: ${errorMessage}`,
-        );
+      const token = createHash("sha256").update(JSON.stringify({ csv, inventory })).digest("hex");
+      const items = plan.map(({ existing, data, supplied }) => ({
+        id: data.externalId,
+        name: data.name,
+        location: data.location,
+        action: existing ? "Update" : "Create",
+        previousName: existing?.name ?? null,
+        previousLocalId: existing?.externalId ?? null,
+        previousSfrsId: existing?.sfrsId ?? null,
+        sfrsId: data.sfrsId,
+        previousMfrId: existing?.mfrId ?? null,
+        mfrId: data.mfrId,
+        isGroup: data.isGroup,
+        provisional: data.requirementsProvisional,
+        requirements: supplied.map(({ frequency, type }) => frequency + ": " + (type === "NONE" ? "Clear / none" : type)).join(", "),
+      }));
+      if (!preview) {
+        if (formData.get("mode") !== "import" || formData.get("previewToken") !== token) {
+          throw new ImportValidationError("The file or equipment has changed. Preview the import again.");
+        }
+        for (const { existing, data, requirements, supplied } of plan) {
+          if (existing) {
+            await db.equipment.update({
+              where: { id: existing.id },
+              data: { ...data, requirements: { deleteMany: { frequency: { in: supplied.map((r) => r.frequency) } }, create: requirements } },
+            });
+          } else {
+            await db.equipment.create({ data: { ...data, requirements: { create: requirements } } });
+          }
+        }
+      }
+      return { success: preview ? 0 : items.length, error: null, preview: items, token };
+    }, { timeout: 30000 });
+    let warning: string | null = null;
+    if (!preview) {
+      try {
+        revalidatePath("/admin/equipment");
+        revalidatePath("/dashboard");
+      } catch (error) {
+        console.error("Import committed but refresh failed", error);
+        warning = "Import succeeded. Refresh the page to see the updated equipment.";
       }
     }
+    return { ...result, warning };
+  } catch (error) {
+    if (!(error instanceof ImportValidationError)) console.error("Equipment import failed", error);
+    return { success: 0, error: error instanceof ImportValidationError ? error.message : "Import failed; no changes were committed. Preview again or contact an administrator.", preview: null, token: null, warning: null };
   }
-
-  revalidatePath("/admin/equipment");
-  return results;
 }

@@ -7,15 +7,17 @@ import { useQueryClient } from "@tanstack/react-query";
 export default function SyncManager() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  const [failedCount, setFailedCount] = useState(0);
   const queryClient = useQueryClient();
   const isSyncingRef = useRef(false);
 
   const sync = useCallback(async () => {
     // Always update pending count first
     const allPending = await db.pendingLogs.toArray();
-    // Only count those that haven't failed with a 400/404 yet for the badge
+    // Only count logs that have not received a terminal rejection.
     const activePending = allPending.filter((p) => !p.syncError);
     setPendingCount(activePending.length);
+    setFailedCount(allPending.length - activePending.length);
 
     if (isSyncingRef.current || !navigator.onLine || activePending.length === 0)
       return;
@@ -42,7 +44,7 @@ export default function SyncManager() {
 
           if (res.ok) {
             await db.pendingLogs.delete(log.id!);
-          } else if (res.status === 400 || res.status === 404) {
+          } else if (res.status === 400 || res.status === 404 || res.status === 409) {
             // Mark as failed instead of deleting
             const errorData = await res
               .json()
@@ -62,6 +64,7 @@ export default function SyncManager() {
       const remainingLogs = await db.pendingLogs.toArray();
       const remainingActive = remainingLogs.filter((p) => !p.syncError);
       setPendingCount(remainingActive.length);
+      setFailedCount(remainingLogs.length - remainingActive.length);
       setIsSyncing(false);
       isSyncingRef.current = false;
 
@@ -79,6 +82,7 @@ export default function SyncManager() {
       // Still query local DB to update UI badge when offline
       db.pendingLogs.toArray().then((logs) => {
         setPendingCount(logs.filter((p) => !p.syncError).length);
+        setFailedCount(logs.filter((p) => p.syncError).length);
       });
     };
 
@@ -94,12 +98,12 @@ export default function SyncManager() {
     };
   }, [sync]);
 
-  if (pendingCount === 0) return null;
+  if (pendingCount === 0 && failedCount === 0) return null;
 
   return (
     <div className="fixed bottom-4 left-4 z-50 bg-slate-900 text-white text-xs font-bold py-2 px-3 rounded-full shadow-lg flex items-center space-x-2 animate-pulse">
       <div className="w-2 h-2 bg-sfrs-amber rounded-full"></div>
-      <span>{isSyncing ? "Syncing..." : `${pendingCount} pending logs`}</span>
+      <span>{isSyncing ? "Syncing..." : `${pendingCount} pending logs`}{failedCount > 0 && ` · ${failedCount} rejected (retained on device)`}</span>
     </div>
   );
 }

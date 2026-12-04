@@ -35,6 +35,8 @@ interface EquipmentItem {
   sfrsId: string | null;
   mfrId: string | null;
   removedAt: string | null;
+  isGroup?: boolean;
+  requirementsProvisional?: boolean;
   compliance: Array<{
     frequency: string;
     type: string;
@@ -200,6 +202,8 @@ function DashboardContent() {
               <h2 className="text-lg font-bold text-slate-900 leading-tight truncate">
                 {item.name}
               </h2>
+              {item.isGroup && <p className="text-xs text-slate-600">Equipment group</p>}
+              {item.requirementsProvisional && <p className="text-xs font-bold text-amber-700">Provisional requirements — verify against SFRS instructions</p>}
             </div>
             <span
               className={`flex-shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${badge.classes}`}
