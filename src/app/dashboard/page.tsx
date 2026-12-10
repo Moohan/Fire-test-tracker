@@ -7,7 +7,7 @@ import { enGB } from "date-fns/locale";
 import Link from "next/link";
 import { useState, useEffect, useSyncExternalStore, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { lockerKey, lockerLabel } from "./locker";
+import { effectiveLocker, lockerKey, lockerLabel } from "./locker";
 
 // Local storage helper for offline sync status
 const subscribe = (callback: () => void) => {
@@ -152,7 +152,8 @@ function DashboardContent() {
   const removedEquipment = (equipment || []).filter((e) => e.removedAt);
 
   const lockers = Array.from(new Set(activeEquipment.map((item) => lockerKey(item.location)))).sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true }));
-  const visibleLockers = lockers.filter((location) => locker === "" || location === locker);
+  const selectedLocker = effectiveLocker(locker, lockers);
+  const visibleLockers = lockers.filter((location) => selectedLocker === "" || location === selectedLocker);
   const needsAttention = (item: EquipmentItem) =>
     item.status === "OFF_RUN" || item.compliance.some((c) => c.status !== "PASSED");
 
@@ -388,7 +389,7 @@ function DashboardContent() {
               Locker
               <select
                 className="ml-2 border rounded p-2 min-h-[44px] min-w-[44px]"
-                value={locker}
+                value={selectedLocker}
                 onChange={(event) => setLocker(event.target.value)}
               >
                 <option value="">All lockers</option>
