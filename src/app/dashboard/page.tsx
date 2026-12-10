@@ -7,6 +7,7 @@ import { enGB } from "date-fns/locale";
 import Link from "next/link";
 import { useState, useEffect, useSyncExternalStore, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import { lockerKey, lockerLabel } from "./locker";
 
 // Local storage helper for offline sync status
 const subscribe = (callback: () => void) => {
@@ -28,7 +29,7 @@ interface EquipmentItem {
   id: string;
   externalId: string;
   name: string;
-  location: string;
+  location: string | null;
   category: string;
   status: "ON_RUN" | "OFF_RUN";
   procedurePath: string | null;
@@ -104,7 +105,7 @@ function DashboardContent() {
   const { data: session } = useSession();
   const searchParams = useSearchParams();
   const [showQueuedMessage, setShowQueuedMessage] = useState(false);
-  const [locker, setLocker] = useState<string | null>(null);
+  const [locker, setLocker] = useState("");
   const [outstandingOnly, setOutstandingOnly] = useState(false);
 
   useEffect(() => {
@@ -150,8 +151,8 @@ function DashboardContent() {
   const activeEquipment = (equipment || []).filter((e) => !e.removedAt);
   const removedEquipment = (equipment || []).filter((e) => e.removedAt);
 
-  const lockers = Array.from(new Set(activeEquipment.map((item) => item.location))).sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true }));
-  const visibleLockers = lockers.filter((location) => locker === null || location === locker);
+  const lockers = Array.from(new Set(activeEquipment.map((item) => lockerKey(item.location)))).sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true }));
+  const visibleLockers = lockers.filter((location) => locker === "" || location === locker);
   const needsAttention = (item: EquipmentItem) =>
     item.status === "OFF_RUN" || item.compliance.some((c) => c.status !== "PASSED");
 
@@ -386,29 +387,29 @@ function DashboardContent() {
             <label className="text-sm font-medium">
               Locker
               <select
-                className="ml-2 border rounded p-2"
-                value={locker === null ? "" : JSON.stringify(locker)}
-                onChange={(event) => setLocker(event.target.value === "" ? null : JSON.parse(event.target.value))}
+                className="ml-2 border rounded p-2 min-h-[44px] min-w-[44px]"
+                value={locker}
+                onChange={(event) => setLocker(event.target.value)}
               >
                 <option value="">All lockers</option>
                 {lockers.map((location) => (
-                  <option key={location} value={JSON.stringify(location)}>{location || "Unassigned"}</option>
+                  <option key={location} value={location}>{lockerLabel(location)}</option>
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-sm min-h-[44px] min-w-[44px]">
               <input type="checkbox" checked={outstandingOnly} onChange={(event) => setOutstandingOnly(event.target.checked)} />
               Needs attention only
             </label>
           </div>
           {visibleLockers.map((location) => {
-            const items = activeEquipment.filter((item) => item.location === location);
+            const items = activeEquipment.filter((item) => lockerKey(item.location) === location);
             const requirements = items.flatMap((item) => item.compliance);
             const passed = requirements.filter((requirement) => requirement.status === "PASSED").length;
             const visible = outstandingOnly ? items.filter(needsAttention) : items;
             return (
               <section key={location} className="mb-6">
-                <h3 className="font-bold text-slate-900">{location || "Unassigned"}</h3>
+                <h3 className="font-bold text-slate-900">{lockerLabel(location)}</h3>
                 <p className="text-sm text-slate-600 mb-3">
                   {passed} of {requirements.length} recurring requirements passed · {items.filter(needsAttention).length} of {items.length} equipment records need attention
                 </p>
