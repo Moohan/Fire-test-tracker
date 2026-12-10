@@ -104,6 +104,8 @@ function DashboardContent() {
   const { data: session } = useSession();
   const searchParams = useSearchParams();
   const [showQueuedMessage, setShowQueuedMessage] = useState(false);
+  const [locker, setLocker] = useState<string | null>(null);
+  const [outstandingOnly, setOutstandingOnly] = useState(false);
 
   useEffect(() => {
     if (searchParams.get("queued") === "true") {
@@ -147,6 +149,11 @@ function DashboardContent() {
 
   const activeEquipment = (equipment || []).filter((e) => !e.removedAt);
   const removedEquipment = (equipment || []).filter((e) => e.removedAt);
+
+  const lockers = Array.from(new Set(activeEquipment.map((item) => item.location))).sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true }));
+  const visibleLockers = lockers.filter((location) => locker === null || location === locker);
+  const needsAttention = (item: EquipmentItem) =>
+    item.status === "OFF_RUN" || item.compliance.some((c) => c.status !== "PASSED");
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -375,9 +382,44 @@ function DashboardContent() {
               </div>
             )}
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {activeEquipment.map(renderEquipmentCard)}
+          <div className="flex flex-wrap items-center gap-4 mb-4">
+            <label className="text-sm font-medium">
+              Locker
+              <select
+                className="ml-2 border rounded p-2"
+                value={locker === null ? "" : JSON.stringify(locker)}
+                onChange={(event) => setLocker(event.target.value === "" ? null : JSON.parse(event.target.value))}
+              >
+                <option value="">All lockers</option>
+                {lockers.map((location) => (
+                  <option key={location} value={JSON.stringify(location)}>{location || "Unassigned"}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={outstandingOnly} onChange={(event) => setOutstandingOnly(event.target.checked)} />
+              Needs attention only
+            </label>
           </div>
+          {visibleLockers.map((location) => {
+            const items = activeEquipment.filter((item) => item.location === location);
+            const requirements = items.flatMap((item) => item.compliance);
+            const passed = requirements.filter((requirement) => requirement.status === "PASSED").length;
+            const visible = outstandingOnly ? items.filter(needsAttention) : items;
+            return (
+              <section key={location} className="mb-6">
+                <h3 className="font-bold text-slate-900">{location || "Unassigned"}</h3>
+                <p className="text-sm text-slate-600 mb-3">
+                  {passed} of {requirements.length} recurring requirements passed · {items.filter(needsAttention).length} of {items.length} equipment records need attention
+                </p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {visible.map(renderEquipmentCard)}
+                </div>
+                {visible.length === 0 && <p className="text-sm text-slate-500">No matching equipment.</p>}
+              </section>
+            );
+          })}
+          {visibleLockers.length === 0 && <p className="text-sm text-slate-500">No matching lockers.</p>}
         </section>
 
         {removedEquipment.length > 0 && (
