@@ -4,6 +4,9 @@ import { z } from "zod";
 export const maxBulkWeeklyItems = 30;
 export const bulkWeeklySchema = z.object({
   confirmed: z.literal(true),
+  submissionId: z.string().uuid(),
+  ownerId: z.string().min(1).max(128),
+  timestamp: z.string().datetime({ offset: true }),
   windowId: z.string().regex(/^\d{4}-W\d{2}$/),
   items: z.array(z.object({
     equipmentId: z.string().min(1).max(128),
