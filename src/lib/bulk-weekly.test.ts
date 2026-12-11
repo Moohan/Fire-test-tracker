@@ -12,7 +12,7 @@ const item = { equipmentId: "equipment", requirementId: visual.id };
 
 describe("bulk weekly sign-off request", () => {
   it("requires confirmation and a week, rejecting duplicate equipment and oversized batches", () => {
-    const batch = { confirmed: true, windowId: "2026-W50", items: [item] };
+    const batch = { confirmed: true, ownerId: "user", timestamp: "2026-12-11T12:00:00Z", submissionId: "d1c95d63-8ea4-428e-be25-630d56a13804", windowId: "2026-W50", items: [item] };
     expect(bulkWeeklySchema.safeParse(batch).success).toBe(true);
     expect(bulkWeeklySchema.safeParse({ ...batch, confirmed: false }).success).toBe(false);
     expect(bulkWeeklySchema.safeParse({ ...batch, windowId: "current" }).success).toBe(false);
