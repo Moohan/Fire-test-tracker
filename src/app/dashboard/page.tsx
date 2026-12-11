@@ -146,7 +146,7 @@ function DashboardContent() {
 
   if (isLoading) return <DashboardSkeleton />;
 
-  if (error)
+  if (error && !equipment)
     return (
       <div className="p-6 text-center text-sfrs-red font-bold">
         Error loading dashboard. Please try refreshing.
@@ -419,7 +419,7 @@ function DashboardContent() {
                 <p className="text-sm text-slate-600 mb-3">
                   {passed} of {requirements.length} recurring requirements passed · {items.filter(needsAttention).length} of {items.length} equipment records need attention
                 </p>
-                <BulkWeeklySignOff online={isOnline} refresh={() => { void refetch(); }} rows={visible.flatMap((item) => {
+                <BulkWeeklySignOff online={isOnline} ownerId={session?.user?.id} refresh={() => { void refetch(); }} rows={visible.flatMap((item) => {
                   if (item.status !== "ON_RUN" || item.requirementsProvisional || item.trackHours
                     || (item.expiryDate && new Date(item.expiryDate) < new Date())) return [];
                   const choices = item.compliance.flatMap((check) =>
