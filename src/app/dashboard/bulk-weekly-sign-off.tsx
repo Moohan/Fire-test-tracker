@@ -1,12 +1,14 @@
 import { useState } from "react";
+import { db, type PendingWeeklyBatch } from "@/lib/db";
 import { maxBulkWeeklyItems } from "@/lib/bulk-weekly";
 
 type Choice = { id: string; label: string; windowId: string };
 type Row = { equipmentId: string; label: string; choices: Choice[] };
 
-export function BulkWeeklySignOff({ rows, online, refresh }: {
+export function BulkWeeklySignOff({ rows, online, ownerId, refresh }: {
   rows: Row[];
   online: boolean;
+  ownerId: string | undefined;
   refresh: () => void;
 }) {
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -22,18 +24,32 @@ export function BulkWeeklySignOff({ rows, online, refresh }: {
     && new Set(selected.map(({ choice }) => choice.windowId)).size === 1;
 
   async function submit() {
-    if (!online || !review || !valid || pending) return;
+    if (!ownerId || !review || !valid || pending) return;
     setPending(true);
     setMessage("");
+    const batch: PendingWeeklyBatch = {
+      confirmed: true,
+      submissionId: crypto.randomUUID(),
+      ownerId,
+      timestamp: new Date().toISOString(),
+      windowId: selected[0].choice.windowId,
+      items: selected.map(({ row, choice }) => ({ equipmentId: row.equipmentId, requirementId: choice.id })),
+    };
+    async function queue() {
+      await db.pendingWeeklyBatches.add(batch);
+      window.dispatchEvent(new Event("ett-pending-logs"));
+      setChoices({});
+      setMessage("Batch saved on this device. It will sync when connected; no pass is recorded until then.");
+    }
     try {
+      if (!online) {
+        await queue();
+        return;
+      }
       const response = await fetch("/api/tests/bulk-weekly", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          confirmed: true,
-          windowId: selected[0].choice.windowId,
-          items: selected.map(({ row, choice }) => ({ equipmentId: row.equipmentId, requirementId: choice.id })),
-        }),
+        body: JSON.stringify(batch),
       });
       const body = await response.json();
       if (!response.ok) {
@@ -43,7 +59,11 @@ export function BulkWeeklySignOff({ rows, online, refresh }: {
         setMessage(String(body.count) + " weekly checks recorded as passed.");
       }
     } catch {
-      setMessage("Could not confirm receipt. Refresh and check the dashboard before trying again.");
+      try {
+        await queue();
+      } catch {
+        setMessage("Could not save this batch on this device. Refresh and check before trying again.");
+      }
     } finally {
       setReview(false);
       setPending(false);
@@ -58,7 +78,7 @@ export function BulkWeeklySignOff({ rows, online, refresh }: {
       <p className="text-sm text-slate-700">
         Select only tests you have completed and passed. Failed checks, provisional schedules and equipment requiring hours must be logged individually.
       </p>
-      {!online && <p className="text-sm">Bulk sign-off requires a connection. Individual logging still works offline.</p>}
+      {!online && <p className="text-sm">You’re offline. Confirmed batches will be held on this device and checked on reconnect.</p>}
       {!valid && Object.values(choices).some(Boolean) && (
         <p className="text-sm">The selection changed or exceeds the batch limit. Clear it and review the list again.</p>
       )}
@@ -70,7 +90,7 @@ export function BulkWeeklySignOff({ rows, online, refresh }: {
           </ul>
           <button type="button" className="mr-3 min-h-[44px] min-w-[44px] px-2" disabled={pending} onClick={() => setReview(false)}>Back</button>
           <button type="button" className="min-h-[44px] min-w-[44px] rounded bg-sfrs-green px-3 text-white disabled:opacity-50"
-            disabled={!online || !valid || pending} onClick={submit}>
+            disabled={!ownerId || !valid || pending} onClick={submit}>
             {pending ? "Recording…" : "Confirm and record passes"}
           </button>
         </div>
@@ -90,7 +110,7 @@ export function BulkWeeklySignOff({ rows, online, refresh }: {
             ))}
           </div>
           <button type="button" className="mr-3 min-h-[44px] min-w-[44px] rounded border px-3 disabled:opacity-50"
-            disabled={!online || !valid} onClick={() => setReview(true)}>
+            disabled={!ownerId || !valid} onClick={() => setReview(true)}>
             Review {selected.length} selected
           </button>
           <button type="button" className="min-h-[44px] min-w-[44px] px-2"
