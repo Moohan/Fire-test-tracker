@@ -1,79 +1,34 @@
-# SFRS Equipment Testing Tracker (ETT)
+# Fire Equipment Testing Tracker
 
-The SFRS Equipment Testing Tracker is a Progressive Web App (PWA) designed for the Scottish Fire and Rescue Service (SFRS). It enables firefighters and Crew Commanders to manage, log, and monitor recurring equipment inspections (Weekly, Monthly, Quarterly, Annual) with a mobile-first, offline-capable interface.
+A prototype web app for recording recurring station equipment checks on a phone or tablet. It tracks visual and functional checks, equipment groups and individual assets, and equipment taken off the run. The app stores offline entries locally for sync when the connection returns.
 
-## 🚀 Core Features
+This is a development project, not an approved record or a replacement for service procedures. Use only synthetic data for local testing.
 
-- **Mobile-First PWA**: Optimized for use on tablets and phones on the station floor with 44px+ touch targets.
-- **Compliance Dashboard**: Real-time monitoring with Green/Red/Amber status indicators and 30s polling.
-- **Intelligent Satisfaction Logic**: Functional tests automatically satisfy Visual requirements for the same period.
-- **Offline Capability**: Robust offline logging using Dexie.js (IndexedDB); syncs automatically when back online.
-- **Off the Run (OTR) Workflow**: Strict recovery path for failed equipment; requires an Acceptance test to return to "On the Run".
-- **Audit Ready**: Immutable test history for standard users; Admin-only corrections/deletions.
-- **Bulk Management**: Admin tools for CSV bulk upload and full equipment/user administration.
+## Run locally
 
-## 🛠 Tech Stack
+Use Node.js 24 (the version used in CI) and npm. From the repository root:
 
-- **Framework**: Next.js 16 (App Router)
-- **Database**: SQLite (via Prisma ORM)
-- **Auth**: NextAuth.js (Credentials Provider)
-- **State Management**: TanStack Query (React Query)
-- **Offline Storage**: Dexie.js (IndexedDB)
-- **Styling**: Tailwind CSS (Official SFRS Branding)
-- **PWA**: `@ducanh2912/next-pwa`
-- **Date Handling**: `date-fns` (ISO Weekly/Monthly/Quarterly windows)
-
-## 🏁 Getting Started
-
-### Prerequisites
-
-- Node.js 20+
-- npm
-
-### Installation
-
-1. **Clone and Install**:
-   ```bash
-   npm install
-   ```
-
-2. **Environment Variables**:
-   Create a `.env` file:
-   ```env
-   DATABASE_URL="file:./prisma/dev.db"
-   NEXTAUTH_SECRET="your-secret-here"
-   NEXTAUTH_URL="http://localhost:3000"
-   ADMIN_PASSWORD="your-secure-password"
-   ALLOW_PRODUCTION_SEED="true" # Set to "true" to enable seeding in production
-   ```
-
-3. **Initialize Database**:
-   ```bash
-   npx prisma migrate dev
-   npx prisma db seed
-   ```
-   *Default Admin: `admin` / `admin123`*
-
-### Development & Build
-
-Run the development server:
-```bash
+```sh
+npm ci
+export DATABASE_URL="file:./readme-local.db"
+export NEXTAUTH_URL="http://localhost:3000"
+export NEXTAUTH_SECRET="$(openssl rand -hex 32)"
+export ADMIN_PASSWORD="$(openssl rand -hex 16)"
+export ALLOW_PRODUCTION_SEED=false
+npx prisma migrate dev
+npx prisma db seed
 npm run dev -- --webpack
 ```
 
-Build for production:
-```bash
-npm run build -- --webpack
-```
-*Note: The `--webpack` flag is required for PWA plugin compatibility with Next.js 16.*
+Open <http://localhost:3000> and sign in as `admin` with the local `ADMIN_PASSWORD` you set. The example uses a separate SQLite file. Keep the development server and seeded demo accounts local. The Webpack flag is needed by the checked-in PWA configuration.
 
-## 🧪 Testing
+## Checks and project notes
 
-- **Unit Tests**: `npm test` (Vitest)
-- **E2E Tests**: `npx playwright test`
+- `npm run lint`
+- `npx tsc --noEmit`
+- `npm test -- --run`
+- `npm run build -- --webpack`
 
-## 📚 Documentation
+The [project specification](Project_spec.md) and [development plan](DEVELOPMENT_PLAN.md) describe intended behaviour; planned items may not be implemented yet.
 
-- [Project Specification](./Project_spec.md)
-- [Development Plan](./DEVELOPMENT_PLAN.md)
-- [Agent Instructions](./AGENTS.md)
+[MIT licence](LICENSE).
