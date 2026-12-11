@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useState, useEffect, useSyncExternalStore, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { effectiveLocker, lockerKey, lockerLabel } from "./locker";
+import { BulkWeeklySignOff } from "./bulk-weekly-sign-off";
 
 // Local storage helper for offline sync status
 const subscribe = (callback: () => void) => {
@@ -37,6 +38,8 @@ interface EquipmentItem {
   mfrId: string | null;
   removedAt: string | null;
   isGroup?: boolean;
+  expiryDate: string | null;
+  trackHours: boolean;
   requirementsProvisional?: boolean;
   compliance: Array<{
     id?: string;
@@ -46,6 +49,7 @@ interface EquipmentItem {
     type: string;
     status: "PASSED" | "FAILED" | "OVERDUE" | "OUTSTANDING";
     overdueLabel?: string;
+    windowId?: string;
     lastTest?: {
       timestamp: string;
       user: TestLogUser;
@@ -129,6 +133,7 @@ function DashboardContent() {
     data: equipment,
     isLoading,
     error,
+    refetch,
   } = useQuery<EquipmentItem[]>({
     queryKey: ["equipment-dashboard"],
     queryFn: async () => {
@@ -414,6 +419,20 @@ function DashboardContent() {
                 <p className="text-sm text-slate-600 mb-3">
                   {passed} of {requirements.length} recurring requirements passed · {items.filter(needsAttention).length} of {items.length} equipment records need attention
                 </p>
+                <BulkWeeklySignOff online={isOnline} refresh={() => { void refetch(); }} rows={visible.flatMap((item) => {
+                  if (item.status !== "ON_RUN" || item.requirementsProvisional || item.trackHours
+                    || (item.expiryDate && new Date(item.expiryDate) < new Date())) return [];
+                  const choices = item.compliance.flatMap((check) =>
+                    check.id && check.windowId && check.frequency === "WEEKLY"
+                    && ["VISUAL", "FUNCTIONAL"].includes(check.type)
+                    && ["OUTSTANDING", "OVERDUE"].includes(check.status)
+                      ? [{ id: check.id, windowId: check.windowId, label: check.name || (check.type === "VISUAL" ? "Visual" : "Functional") }]
+                      : [],
+                  );
+                  const identity = item.sfrsId || item.mfrId || item.externalId;
+                  const label = item.name + " (" + (item.isGroup ? "group, " : "") + identity + ")";
+                  return choices.length ? [{ equipmentId: item.id, label, choices }] : [];
+                })} />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {visible.map(renderEquipmentCard)}
                 </div>
