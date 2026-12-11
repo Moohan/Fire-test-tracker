@@ -1,110 +1,112 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { useSession } from "next-auth/react";
 import { db } from "@/lib/db";
 import { useQueryClient } from "@tanstack/react-query";
+
+async function queueCounts() {
+  const [logs, batches] = await Promise.all([db.pendingLogs.toArray(), db.pendingWeeklyBatches.toArray()]);
+  const pending = [...logs, ...batches];
+  return { active: pending.filter((row) => !row.syncError).length, failed: pending.filter((row) => row.syncError).length };
+}
+
+async function sendQueued(path: string, body: unknown) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return { ok: true };
+  if ([400, 404, 409].includes(response.status)) {
+    const details = await response.json().catch(() => ({}));
+    return { ok: false, error: details.error || "HTTP " + response.status };
+  }
+  return { ok: false };
+}
 
 export default function SyncManager() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [failedCount, setFailedCount] = useState(0);
   const queryClient = useQueryClient();
+  const { data: session } = useSession();
+  const ownerId = session?.user?.id;
   const isSyncingRef = useRef(false);
 
-  const sync = useCallback(async () => {
-    // Always update pending count first
-    const allPending = await db.pendingLogs.toArray();
-    // Only count logs that have not received a terminal rejection.
-    const activePending = allPending.filter((p) => !p.syncError);
-    setPendingCount(activePending.length);
-    setFailedCount(allPending.length - activePending.length);
+  const refreshCounts = useCallback(async () => {
+    const counts = await queueCounts();
+    setPendingCount(counts.active);
+    setFailedCount(counts.failed);
+    return counts.active;
+  }, []);
 
-    if (isSyncingRef.current || !navigator.onLine || activePending.length === 0)
-      return;
+  const sync = useCallback(async () => {
+    const activeCount = await refreshCounts();
+    if (isSyncingRef.current || !ownerId || !navigator.onLine || !activeCount) return;
 
     isSyncingRef.current = true;
     setIsSyncing(true);
-
     try {
-      for (const log of activePending) {
-        try {
-          const res = await fetch("/api/tests/log", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              equipmentId: log.equipmentId,
-              type: log.type,
-              result: log.result,
-              notes: log.notes,
-              timestamp: log.timestamp,
-              testCode: log.testCode,
-              requirementKey: log.requirementKey,
-              hoursUsed: log.hoursUsed,
-            }),
-          });
-
-          if (res.ok) {
-            await db.pendingLogs.delete(log.id!);
-          } else if (res.status === 400 || res.status === 404 || res.status === 409) {
-            // Mark as failed instead of deleting
-            const errorData = await res
-              .json()
-              .catch(() => ({ error: "Unknown error" }));
-            await db.pendingLogs.update(log.id!, {
-              syncError: errorData.error || `HTTP ${res.status}`,
-              failedAt: new Date().toISOString(),
-            });
-          }
-        } catch (err) {
-          console.error("Failed to sync log:", err);
-          // Stop syncing if we hit a network error
-          break;
-        }
+      for (const candidate of await db.pendingLogs.toArray()) {
+        if (candidate.id === undefined || candidate.syncError || (candidate.ownerId && candidate.ownerId !== ownerId)) continue;
+        const id = candidate.id;
+        // Persist the identifier before sending even for legacy queue entries. IndexedDB
+        // serializes this transaction so concurrent tabs reuse the assigned identifier.
+        const log = await db.transaction("rw", db.pendingLogs, async () => {
+          const entry = await db.pendingLogs.get(id);
+          if (!entry || (entry.ownerId && entry.ownerId !== ownerId)) return undefined;
+          const submissionId = entry.submissionId ?? crypto.randomUUID();
+          await db.pendingLogs.update(id, { ownerId, submissionId });
+          return { ...entry, ownerId, submissionId };
+        });
+        if (!log) continue;
+        const result = await sendQueued("/api/tests/log", log);
+        if (result.ok) await db.pendingLogs.delete(id);
+        else if (result.error) await db.pendingLogs.update(id, { syncError: result.error, failedAt: new Date().toISOString() });
+        else return;
       }
+
+      for (const batch of await db.pendingWeeklyBatches.toArray()) {
+        if (batch.ownerId !== ownerId || batch.syncError) continue;
+        const result = await sendQueued("/api/tests/bulk-weekly", batch);
+        if (result.ok) await db.pendingWeeklyBatches.delete(batch.submissionId);
+        else if (result.error) await db.pendingWeeklyBatches.update(batch.submissionId, { syncError: result.error, failedAt: new Date().toISOString() });
+        else return;
+      }
+    } catch (error) {
+      console.error("Could not synchronise queued tests:", error);
     } finally {
-      const remainingLogs = await db.pendingLogs.toArray();
-      const remainingActive = remainingLogs.filter((p) => !p.syncError);
-      setPendingCount(remainingActive.length);
-      setFailedCount(remainingLogs.length - remainingActive.length);
       setIsSyncing(false);
       isSyncingRef.current = false;
-
-      // If we processed any successfully, invalidate relevant queries
-      queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
+      await refreshCounts();
+      void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
     }
-  }, [queryClient]);
+  }, [ownerId, queryClient, refreshCounts]);
 
   useEffect(() => {
-    sync();
-
-    const handleOnline = () => sync();
-    const handleOffline = () => {
-      // Still query local DB to update UI badge when offline
-      db.pendingLogs.toArray().then((logs) => {
-        setPendingCount(logs.filter((p) => !p.syncError).length);
-        setFailedCount(logs.filter((p) => p.syncError).length);
-      });
-    };
-
+    const handleOnline = () => { void sync(); };
+    const handleOffline = () => { void refreshCounts(); };
+    handleOnline();
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-
-    const interval = setInterval(sync, 60000); // Check every minute
-
+    window.addEventListener("ett-pending-logs", handleOnline);
+    const interval = setInterval(handleOnline, 60000);
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("ett-pending-logs", handleOnline);
       clearInterval(interval);
     };
-  }, [sync]);
+  }, [sync, refreshCounts]);
 
   if (pendingCount === 0 && failedCount === 0) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 z-50 bg-slate-900 text-white text-xs font-bold py-2 px-3 rounded-full shadow-lg flex items-center space-x-2 animate-pulse">
-      <div className="w-2 h-2 bg-sfrs-amber rounded-full"></div>
-      <span>{isSyncing ? "Syncing..." : `${pendingCount} pending logs`}{failedCount > 0 && ` · ${failedCount} rejected (retained on device)`}</span>
+    <div className="fixed bottom-4 left-4 z-50 flex items-center space-x-2 rounded-full bg-slate-900 px-3 py-2 text-xs font-bold text-white">
+      <div className="h-2 w-2 rounded-full bg-sfrs-amber" />
+      <span>{isSyncing ? "Syncing..." : pendingCount + " pending submissions"}{failedCount > 0 && " · " + failedCount + " rejected (retained on device)"}</span>
     </div>
   );
 }
