@@ -2,11 +2,18 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionProvider, useSession } from "next-auth/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SyncManager from "./SyncManager";
 
 function RefreshSessionWhenOnline() {
   const { update } = useSession();
+  const updateRef = useRef(update);
+
+  // Keep the callback current without making the listener effect depend on
+  // NextAuth update identity, which changes as session/loading state changes.
+  useEffect(() => {
+    updateRef.current = update;
+  }, [update]);
 
   useEffect(() => {
     // Use SessionProvider's update API so this tab's consumers receive the
@@ -14,7 +21,7 @@ function RefreshSessionWhenOnline() {
     // otherwise replace a valid in-memory identity with null.
     const refreshWhenOnline = () => {
       if (navigator.onLine && document.visibilityState === "visible") {
-        void update();
+        void updateRef.current();
       }
     };
 
@@ -25,7 +32,7 @@ function RefreshSessionWhenOnline() {
       window.removeEventListener("online", refreshWhenOnline);
       document.removeEventListener("visibilitychange", refreshWhenOnline);
     };
-  }, [update]);
+  }, []);
 
   return null;
 }
