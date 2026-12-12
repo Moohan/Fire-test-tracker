@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useSession } from "next-auth/react";
+import { getSession, useSession } from "next-auth/react";
 import { db } from "@/lib/db";
 import { useQueryClient } from "@tanstack/react-query";
+
+const AUTH_REQUIRED = "AUTH_REQUIRED: Sign in again as the original tester to sync this submission.";
 
 async function queueCounts() {
   const [logs, batches] = await Promise.all([db.pendingLogs.toArray(), db.pendingWeeklyBatches.toArray()]);
   const pending = [...logs, ...batches];
-  return { active: pending.filter((row) => !row.syncError).length, failed: pending.filter((row) => row.syncError).length };
+  return { active: pending.filter((row) => !row.syncError).length, failed: pending.filter((row) => !!row.syncError).length };
 }
 
 async function sendQueued(path: string, body: unknown) {
@@ -18,7 +20,13 @@ async function sendQueued(path: string, body: unknown) {
     body: JSON.stringify(body),
   });
   if (response.ok) return { ok: true };
-  if ([400, 404, 409].includes(response.status)) {
+  if (response.status === 401) {
+    // Ask NextAuth to revalidate now. The queued item remains on-device and
+    // is marked for reauthentication rather than silently retried forever.
+    await getSession();
+    return { ok: false, error: AUTH_REQUIRED };
+  }
+  if ([400, 403, 404, 409].includes(response.status)) {
     const details = await response.json().catch(() => ({}));
     return { ok: false, error: details.error || "HTTP " + response.status };
   }
@@ -41,6 +49,30 @@ export default function SyncManager() {
     return counts.active;
   }, []);
 
+  // A 401 is recoverable after the original tester signs in again. Clear only
+  // authentication failures belonging to that same tester; never reassign
+  // queued records to the currently signed-in account.
+  useEffect(() => {
+    if (!ownerId) return;
+    void (async () => {
+      const [logs, batches] = await Promise.all([db.pendingLogs.toArray(), db.pendingWeeklyBatches.toArray()]);
+      await db.transaction("rw", db.pendingLogs, db.pendingWeeklyBatches, async () => {
+        for (const log of logs) {
+          if (log.ownerId === ownerId && log.syncError?.startsWith("AUTH_REQUIRED:")) {
+            await db.pendingLogs.update(log.id!, { syncError: undefined, failedAt: undefined });
+          }
+        }
+        for (const batch of batches) {
+          if (batch.ownerId === ownerId && batch.syncError?.startsWith("AUTH_REQUIRED:")) {
+            await db.pendingWeeklyBatches.update(batch.submissionId, { syncError: undefined, failedAt: undefined });
+          }
+        }
+      });
+      await refreshCounts();
+      window.dispatchEvent(new Event("ett-pending-logs"));
+    })();
+  }, [ownerId, refreshCounts]);
+
   const sync = useCallback(async () => {
     const activeCount = await refreshCounts();
     if (isSyncingRef.current || !ownerId || !navigator.onLine || !activeCount) return;
@@ -51,8 +83,6 @@ export default function SyncManager() {
       for (const candidate of await db.pendingLogs.toArray()) {
         if (candidate.id === undefined || candidate.syncError || (candidate.ownerId && candidate.ownerId !== ownerId)) continue;
         const id = candidate.id;
-        // Persist the identifier before sending even for legacy queue entries. IndexedDB
-        // serializes this transaction so concurrent tabs reuse the assigned identifier.
         const log = await db.transaction("rw", db.pendingLogs, async () => {
           const entry = await db.pendingLogs.get(id);
           if (!entry || (entry.ownerId && entry.ownerId !== ownerId)) return undefined;
@@ -65,6 +95,7 @@ export default function SyncManager() {
         if (result.ok) await db.pendingLogs.delete(id);
         else if (result.error) await db.pendingLogs.update(id, { syncError: result.error, failedAt: new Date().toISOString() });
         else return;
+        if (result.error === AUTH_REQUIRED) return;
       }
 
       for (const batch of await db.pendingWeeklyBatches.toArray()) {
@@ -73,6 +104,7 @@ export default function SyncManager() {
         if (result.ok) await db.pendingWeeklyBatches.delete(batch.submissionId);
         else if (result.error) await db.pendingWeeklyBatches.update(batch.submissionId, { syncError: result.error, failedAt: new Date().toISOString() });
         else return;
+        if (result.error === AUTH_REQUIRED) return;
       }
     } catch (error) {
       console.error("Could not synchronise queued tests:", error);
