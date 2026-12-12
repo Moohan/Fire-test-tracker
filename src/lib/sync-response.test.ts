@@ -11,8 +11,13 @@ describe("queued sync response classification", () => {
     expect(classifySyncFailure(401, "Unauthorized", "tester-a", "tester-b")).toBe(AUTH_REQUIRED);
   });
 
-  it("treats an ownership mismatch as recoverable authentication state", () => {
+  it("keeps an ownership mismatch retryable after the original tester is revalidated", () => {
+    expect(classifySyncFailure(403, "Sign in as the original tester before syncing.", "tester-a", "tester-a")).toBeUndefined();
+  });
+
+  it("requires the original tester after an ownership mismatch for another account", () => {
     expect(classifySyncFailure(403, "Sign in as the original tester before syncing.", "tester-a", "tester-b")).toBe(AUTH_REQUIRED);
+    expect(classifySyncFailure(403, "Sign in as the original tester before syncing.", "tester-a", undefined)).toBe(AUTH_REQUIRED);
   });
 
   it("keeps genuine validation and permission rejections distinct", () => {
