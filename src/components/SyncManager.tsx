@@ -4,8 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { getSession, useSession } from "next-auth/react";
 import { db } from "@/lib/db";
 import { useQueryClient } from "@tanstack/react-query";
-
-const AUTH_REQUIRED = "AUTH_REQUIRED: Sign in again as the original tester to sync this submission.";
+import { AUTH_REQUIRED, classifySyncFailure } from "@/lib/sync-response";
 
 async function queueCounts() {
   const [logs, batches] = await Promise.all([db.pendingLogs.toArray(), db.pendingWeeklyBatches.toArray()]);
@@ -13,24 +12,24 @@ async function queueCounts() {
   return { active: pending.filter((row) => !row.syncError).length, failed: pending.filter((row) => !!row.syncError).length };
 }
 
-async function sendQueued(path: string, body: unknown) {
+async function sendQueued(path: string, body: unknown, ownerId: string) {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (response.ok) return { ok: true };
-  if (response.status === 401) {
-    // Ask NextAuth to revalidate now. The queued item remains on-device and
-    // is marked for reauthentication rather than silently retried forever.
-    await getSession();
-    return { ok: false, error: AUTH_REQUIRED };
-  }
-  if ([400, 403, 404, 409].includes(response.status)) {
-    const details = await response.json().catch(() => ({}));
-    return { ok: false, error: details.error || "HTTP " + response.status };
-  }
-  return { ok: false };
+  const details = [400, 401, 403, 404, 409].includes(response.status)
+    ? await response.json().catch(() => ({}))
+    : {};
+  const refreshed = response.status === 401 ? await getSession().catch(() => null) : null;
+  const error = classifySyncFailure(
+    response.status,
+    details.error,
+    ownerId,
+    refreshed?.user?.id,
+  );
+  return { ok: false, error };
 }
 
 export default function SyncManager() {
@@ -71,7 +70,7 @@ export default function SyncManager() {
       await refreshCounts();
       window.dispatchEvent(new Event("ett-pending-logs"));
     })();
-  }, [ownerId, refreshCounts]);
+  }, [ownerId, session?.expires, refreshCounts]);
 
   const sync = useCallback(async () => {
     const activeCount = await refreshCounts();
@@ -91,7 +90,7 @@ export default function SyncManager() {
           return { ...entry, ownerId, submissionId };
         });
         if (!log) continue;
-        const result = await sendQueued("/api/tests/log", log);
+        const result = await sendQueued("/api/tests/log", log, ownerId);
         if (result.ok) await db.pendingLogs.delete(id);
         else if (result.error) await db.pendingLogs.update(id, { syncError: result.error, failedAt: new Date().toISOString() });
         else return;
@@ -100,7 +99,7 @@ export default function SyncManager() {
 
       for (const batch of await db.pendingWeeklyBatches.toArray()) {
         if (batch.ownerId !== ownerId || batch.syncError) continue;
-        const result = await sendQueued("/api/tests/bulk-weekly", batch);
+        const result = await sendQueued("/api/tests/bulk-weekly", batch, ownerId);
         if (result.ok) await db.pendingWeeklyBatches.delete(batch.submissionId);
         else if (result.error) await db.pendingWeeklyBatches.update(batch.submissionId, { syncError: result.error, failedAt: new Date().toISOString() });
         else return;
