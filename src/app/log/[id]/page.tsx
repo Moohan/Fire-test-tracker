@@ -104,6 +104,11 @@ export default function LogTestPage() {
       setIsSubmitting(false);
       return;
     }
+    if (!session?.user?.id) {
+      setError("Sign in before recording a test.");
+      setIsSubmitting(false);
+      return;
+    }
     const selectedTest = TEST_CODES.find((t) => t.code === testCode);
 
     // Determine type based on requirements if possible, fallback to default
@@ -127,6 +132,8 @@ export default function LogTestPage() {
 
     const payload = {
       equipmentId: id,
+      submissionId: crypto.randomUUID(),
+      ownerId: session.user.id,
       type: finalType,
       testCode: selectedNamed ? "NAMED" : testCode,
       requirementKey: selectedNamed?.testKey || undefined,
