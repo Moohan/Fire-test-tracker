@@ -63,7 +63,12 @@ export async function POST(request: Request) {
           requirements: true,
           testLogs: {
             where: { timestamp: { gte: window.start, lte: window.end } },
-            select: { type: true, requirementKey: true, result: true },
+            select: {
+              type: true,
+              requirementKey: true,
+              result: true,
+              testCode: true,
+            },
           },
         },
       });

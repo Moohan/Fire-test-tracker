@@ -29,9 +29,25 @@ export interface PendingWeeklyBatch {
   failedAt?: string;
 }
 
+export interface PendingAfterUseBatch {
+  submissionId: string;
+  ownerId: string;
+  timestamp: string;
+  incidentRef?: string;
+  items: {
+    equipmentId: string;
+    result: "PASS" | "FAIL";
+    hoursUsed?: string;
+    notes?: string;
+  }[];
+  syncError?: string;
+  failedAt?: string;
+}
+
 export class ETTDatabase extends Dexie {
   pendingLogs!: Table<PendingTestLog>;
   pendingWeeklyBatches!: Table<PendingWeeklyBatch, string>;
+  pendingAfterUseBatches!: Table<PendingAfterUseBatch, string>;
 
   constructor() {
     super("ETTDatabase");
@@ -47,6 +63,7 @@ export class ETTDatabase extends Dexie {
         // Migration logic if needed
       });
     this.version(4).stores({ pendingWeeklyBatches: "submissionId" });
+    this.version(5).stores({ pendingAfterUseBatches: "submissionId" });
   }
 }
 

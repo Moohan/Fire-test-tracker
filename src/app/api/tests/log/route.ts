@@ -34,23 +34,43 @@ export async function POST(req: Request) {
       );
     }
 
-    const { equipmentId, type, testCode, result, hoursUsed, notes, timestamp, requirementKey, submissionId, ownerId } =
-      validated.data;
+    const {
+      equipmentId,
+      type,
+      testCode,
+      result,
+      hoursUsed,
+      notes,
+      timestamp,
+      requirementKey,
+      submissionId,
+      ownerId,
+    } = validated.data;
 
     if (ownerId && ownerId !== session.user.id) {
-      return NextResponse.json({ error: "Sign in as the original tester before syncing." }, { status: 403 });
+      return NextResponse.json(
+        { error: "Sign in as the original tester before syncing." },
+        { status: 403 },
+      );
     }
     const logId = submissionId ? "submission:" + submissionId : undefined;
     const result_log = await prisma.$transaction(async (tx) => {
       if (logId) {
         const existing = await tx.testLog.findUnique({ where: { id: logId } });
         if (existing) {
-          if (existing.userId !== session.user.id || existing.equipmentId !== equipmentId
-            || existing.type !== type || existing.result !== result
-            || existing.requirementKey !== (requirementKey ?? null)
-            || existing.testCode !== (requirementKey ? "NAMED" : testCode ?? null)
-            || existing.hoursUsed !== (hoursUsed ?? null) || existing.notes !== (notes ?? null)
-            || (timestamp && existing.timestamp.getTime() !== Date.parse(timestamp))) {
+          if (
+            existing.userId !== session.user.id ||
+            existing.equipmentId !== equipmentId ||
+            existing.type !== type ||
+            existing.result !== result ||
+            existing.requirementKey !== (requirementKey ?? null) ||
+            existing.testCode !==
+              (requirementKey ? "NAMED" : (testCode ?? null)) ||
+            existing.hoursUsed !== (hoursUsed ?? null) ||
+            existing.notes !== (notes ?? null) ||
+            (timestamp &&
+              existing.timestamp.getTime() !== Date.parse(timestamp))
+          ) {
             throw new Error("SUBMISSION_ALREADY_USED");
           }
           return existing;
@@ -70,13 +90,28 @@ export async function POST(req: Request) {
         throw new Error("EQUIPMENT_RETIRED");
       }
 
-      const named = requirementKey ? await tx.testRequirement.findFirst({
-        where: { equipmentId, testKey: requirementKey, name: { not: null } },
-      }) : null;
-      if (requirementKey && (!named || named.type !== type || !["VISUAL", "FUNCTIONAL"].includes(named.type))) {
+      const named = requirementKey
+        ? await tx.testRequirement.findFirst({
+            where: {
+              equipmentId,
+              testKey: requirementKey,
+              name: { not: null },
+            },
+          })
+        : null;
+      if (
+        requirementKey &&
+        (!named ||
+          named.type !== type ||
+          !["VISUAL", "FUNCTIONAL"].includes(named.type))
+      ) {
         throw new Error("NAMED_REQUIREMENT_CHANGED");
       }
-      if (!requirementKey && testCode === "NAMED") throw new Error("NAMED_REQUIREMENT_CHANGED");
+      if (!requirementKey && testCode === "NAMED")
+        throw new Error("NAMED_REQUIREMENT_CHANGED");
+      if (testCode === "U" && (requirementKey || type !== "FUNCTIONAL")) {
+        throw new Error("AFTER_USE_INVALID");
+      }
 
       // 2. Create the log entry
       const log = await tx.testLog.create({
@@ -117,7 +152,10 @@ export async function POST(req: Request) {
     return NextResponse.json(result_log, { status: 201 });
   } catch (error: unknown) {
     if (error instanceof Error && error.message === "SUBMISSION_ALREADY_USED") {
-      return NextResponse.json({ error: "Submission ID has already been used" }, { status: 409 });
+      return NextResponse.json(
+        { error: "Submission ID has already been used" },
+        { status: 409 },
+      );
     }
     if (error instanceof Error && error.message === "EQUIPMENT_NOT_FOUND") {
       return NextResponse.json(
@@ -126,10 +164,31 @@ export async function POST(req: Request) {
       );
     }
     if (error instanceof Error && error.message === "EQUIPMENT_RETIRED") {
-      return NextResponse.json({ error: "Equipment has been retired" }, { status: 409 });
+      return NextResponse.json(
+        { error: "Equipment has been retired" },
+        { status: 409 },
+      );
     }
-    if (error instanceof Error && error.message === "NAMED_REQUIREMENT_CHANGED") {
-      return NextResponse.json({ error: "Named test has changed or is not assigned to this equipment. Refresh and record the correct test." }, { status: 409 });
+    if (
+      error instanceof Error &&
+      error.message === "NAMED_REQUIREMENT_CHANGED"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Named test has changed or is not assigned to this equipment. Refresh and record the correct test.",
+        },
+        { status: 409 },
+      );
+    }
+    if (error instanceof Error && error.message === "AFTER_USE_INVALID") {
+      return NextResponse.json(
+        {
+          error:
+            "After-use checks must be recorded as functional tests without a named requirement.",
+        },
+        { status: 400 },
+      );
     }
     console.error("Failed to log test:", error);
     return NextResponse.json(

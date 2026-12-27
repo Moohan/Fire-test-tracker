@@ -7,11 +7,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AUTH_REQUIRED, classifySyncFailure } from "@/lib/sync-response";
 
 async function queueCounts() {
-  const [logs, batches] = await Promise.all([
+  const [logs, batches, afterUse] = await Promise.all([
     db.pendingLogs.toArray(),
     db.pendingWeeklyBatches.toArray(),
+    db.pendingAfterUseBatches.toArray(),
   ]);
-  const pending = [...logs, ...batches];
+  const pending = [...logs, ...batches, ...afterUse];
   return {
     active: pending.filter((row) => !row.syncError).length,
     failed: pending.filter((row) => !!row.syncError).length,
@@ -96,14 +97,16 @@ export default function SyncManager() {
   useEffect(() => {
     if (!ownerId) return;
     void (async () => {
-      const [logs, batches] = await Promise.all([
+      const [logs, batches, afterUse] = await Promise.all([
         db.pendingLogs.toArray(),
         db.pendingWeeklyBatches.toArray(),
+        db.pendingAfterUseBatches.toArray(),
       ]);
       await db.transaction(
         "rw",
         db.pendingLogs,
         db.pendingWeeklyBatches,
+        db.pendingAfterUseBatches,
         async () => {
           for (const log of logs) {
             if (
@@ -122,6 +125,17 @@ export default function SyncManager() {
               batch.syncError?.startsWith("AUTH_REQUIRED:")
             ) {
               await db.pendingWeeklyBatches.update(batch.submissionId, {
+                syncError: undefined,
+                failedAt: undefined,
+              });
+            }
+          }
+          for (const batch of afterUse) {
+            if (
+              batch.ownerId === ownerId &&
+              batch.syncError?.startsWith("AUTH_REQUIRED:")
+            ) {
+              await db.pendingAfterUseBatches.update(batch.submissionId, {
                 syncError: undefined,
                 failedAt: undefined,
               });
@@ -184,6 +198,25 @@ export default function SyncManager() {
         if (result.ok) await db.pendingWeeklyBatches.delete(batch.submissionId);
         else if (result.error)
           await db.pendingWeeklyBatches.update(batch.submissionId, {
+            syncError: result.error,
+            failedAt: new Date().toISOString(),
+          });
+        else return;
+        if (result.error === AUTH_REQUIRED) return;
+      }
+
+      for (const batch of await db.pendingAfterUseBatches.toArray()) {
+        if (batch.ownerId !== ownerId || batch.syncError) continue;
+        const result = await sendQueued(
+          "/api/tests/after-use",
+          batch,
+          ownerId,
+          update,
+        );
+        if (result.ok)
+          await db.pendingAfterUseBatches.delete(batch.submissionId);
+        else if (result.error)
+          await db.pendingAfterUseBatches.update(batch.submissionId, {
             syncError: result.error,
             failedAt: new Date().toISOString(),
           });

@@ -26,8 +26,14 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 type MockTx = {
-  testLog: { create: ReturnType<typeof vi.fn>; findUnique?: ReturnType<typeof vi.fn> };
-  equipment: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  testLog: {
+    create: ReturnType<typeof vi.fn>;
+    findUnique?: ReturnType<typeof vi.fn>;
+  };
+  equipment: {
+    findUnique: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
   testRequirement?: { findFirst: ReturnType<typeof vi.fn> };
 };
 
@@ -46,7 +52,11 @@ describe("POST /api/tests/log", () => {
     vi.mocked(getServerSession).mockResolvedValue(null);
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
-      body: JSON.stringify({ equipmentId: "eq-1", type: "VISUAL", result: "PASS" }),
+      body: JSON.stringify({
+        equipmentId: "eq-1",
+        type: "VISUAL",
+        result: "PASS",
+      }),
     });
     const res = await POST(req);
     expect(res.status).toBe(401);
@@ -55,7 +65,10 @@ describe("POST /api/tests/log", () => {
   it("should return 404 if equipment not found", async () => {
     const mockTx: MockTx = {
       testLog: { create: vi.fn() },
-      equipment: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn() },
+      equipment: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        update: vi.fn(),
+      },
     };
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
       return (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx);
@@ -63,7 +76,11 @@ describe("POST /api/tests/log", () => {
 
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
-      body: JSON.stringify({ equipmentId: "eq-1", type: "VISUAL", result: "PASS" }),
+      body: JSON.stringify({
+        equipmentId: "eq-1",
+        type: "VISUAL",
+        result: "PASS",
+      }),
     });
     const res = await POST(req);
     expect(res.status).toBe(404);
@@ -72,14 +89,24 @@ describe("POST /api/tests/log", () => {
   it("rejects tests against retired equipment even if backdated", async () => {
     const mockTx: MockTx = {
       testLog: { create: vi.fn() },
-      equipment: { findUnique: vi.fn().mockResolvedValue({ removedAt: new Date("2026-12-01T12:00:00Z") }), update: vi.fn() },
+      equipment: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ removedAt: new Date("2026-12-01T12:00:00Z") }),
+        update: vi.fn(),
+      },
     };
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
       return (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx);
     });
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
-      body: JSON.stringify({ equipmentId: "eq-1", type: "ACCEPTANCE", result: "PASS", timestamp: "2026-11-30T12:00:00Z" }),
+      body: JSON.stringify({
+        equipmentId: "eq-1",
+        type: "ACCEPTANCE",
+        result: "PASS",
+        timestamp: "2026-11-30T12:00:00Z",
+      }),
     });
     expect((await POST(req)).status).toBe(409);
     expect(mockTx.testLog.create).not.toHaveBeenCalled();
@@ -89,7 +116,12 @@ describe("POST /api/tests/log", () => {
   it("rejects a named test for a different equipment or outdated requirement", async () => {
     const mockTx: MockTx = {
       testLog: { create: vi.fn() },
-      equipment: { findUnique: vi.fn().mockResolvedValue({ status: "ON_RUN", removedAt: null }), update: vi.fn() },
+      equipment: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ status: "ON_RUN", removedAt: null }),
+        update: vi.fn(),
+      },
       testRequirement: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
@@ -98,10 +130,22 @@ describe("POST /api/tests/log", () => {
     const requirementKey = "b4a412cf-260f-4b6d-aed7-1bf9ecf37ee5";
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
-      body: JSON.stringify({ equipmentId: "eq-1", type: "FUNCTIONAL", testCode: "NAMED", result: "PASS", requirementKey }),
+      body: JSON.stringify({
+        equipmentId: "eq-1",
+        type: "FUNCTIONAL",
+        testCode: "NAMED",
+        result: "PASS",
+        requirementKey,
+      }),
     });
     expect((await POST(req)).status).toBe(409);
-    expect(mockTx.testRequirement?.findFirst).toHaveBeenCalledWith({ where: { equipmentId: "eq-1", testKey: requirementKey, name: { not: null } } });
+    expect(mockTx.testRequirement?.findFirst).toHaveBeenCalledWith({
+      where: {
+        equipmentId: "eq-1",
+        testKey: requirementKey,
+        name: { not: null },
+      },
+    });
     expect(mockTx.testLog.create).not.toHaveBeenCalled();
   });
 
@@ -127,7 +171,10 @@ describe("POST /api/tests/log", () => {
 
     const mockTx: MockTx = {
       testLog: { create: vi.fn().mockResolvedValue(mockLog as TestLog) },
-      equipment: { findUnique: vi.fn().mockResolvedValue(mockEquipment as Equipment), update: vi.fn().mockResolvedValue({} as Equipment) },
+      equipment: {
+        findUnique: vi.fn().mockResolvedValue(mockEquipment as Equipment),
+        update: vi.fn().mockResolvedValue({} as Equipment),
+      },
     };
 
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
@@ -136,7 +183,11 @@ describe("POST /api/tests/log", () => {
 
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
-      body: JSON.stringify({ equipmentId: "eq-1", type: "VISUAL", result: "FAIL" }),
+      body: JSON.stringify({
+        equipmentId: "eq-1",
+        type: "VISUAL",
+        result: "FAIL",
+      }),
     });
     await POST(req);
 
@@ -168,7 +219,10 @@ describe("POST /api/tests/log", () => {
 
     const mockTx: MockTx = {
       testLog: { create: vi.fn().mockResolvedValue(mockLog as TestLog) },
-      equipment: { findUnique: vi.fn().mockResolvedValue(mockEquipment as Equipment), update: vi.fn().mockResolvedValue({} as Equipment) },
+      equipment: {
+        findUnique: vi.fn().mockResolvedValue(mockEquipment as Equipment),
+        update: vi.fn().mockResolvedValue({} as Equipment),
+      },
     };
 
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
@@ -177,7 +231,11 @@ describe("POST /api/tests/log", () => {
 
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
-      body: JSON.stringify({ equipmentId: "eq-1", type: "ACCEPTANCE", result: "PASS" }),
+      body: JSON.stringify({
+        equipmentId: "eq-1",
+        type: "ACCEPTANCE",
+        result: "PASS",
+      }),
     });
     await POST(req);
 
@@ -209,7 +267,10 @@ describe("POST /api/tests/log", () => {
 
     const mockTx: MockTx = {
       testLog: { create: vi.fn().mockResolvedValue(mockLog as TestLog) },
-      equipment: { findUnique: vi.fn().mockResolvedValue(mockEquipment as Equipment), update: vi.fn().mockResolvedValue({} as Equipment) },
+      equipment: {
+        findUnique: vi.fn().mockResolvedValue(mockEquipment as Equipment),
+        update: vi.fn().mockResolvedValue({} as Equipment),
+      },
     };
 
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
@@ -218,7 +279,11 @@ describe("POST /api/tests/log", () => {
 
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
-      body: JSON.stringify({ equipmentId: "eq-1", type: "FUNCTIONAL", result: "PASS" }),
+      body: JSON.stringify({
+        equipmentId: "eq-1",
+        type: "FUNCTIONAL",
+        result: "PASS",
+      }),
     });
     await POST(req);
 
@@ -228,26 +293,149 @@ describe("POST /api/tests/log", () => {
   it("acknowledges an exact individual replay and refuses to reuse its identifier", async () => {
     const submissionId = "d312a5bf-6d2d-496b-851c-90b73c9a5394";
     const timestamp = "2026-12-11T09:00:00Z";
-    const request = (result: string) => new Request("http://localhost/api/tests/log", {
-      method: "POST", body: JSON.stringify({
-        submissionId, ownerId: mockUser.id, timestamp, equipmentId: "eq-1", type: "VISUAL", result,
-      }),
-    });
+    const request = (result: string) =>
+      new Request("http://localhost/api/tests/log", {
+        method: "POST",
+        body: JSON.stringify({
+          submissionId,
+          ownerId: mockUser.id,
+          timestamp,
+          equipmentId: "eq-1",
+          type: "VISUAL",
+          result,
+        }),
+      });
     const stored = {
-      id: "submission:" + submissionId, userId: mockUser.id, equipmentId: "eq-1", type: "VISUAL",
-      result: "PASS", timestamp: new Date(timestamp), testCode: null, requirementKey: null, hoursUsed: null, notes: null,
+      id: "submission:" + submissionId,
+      userId: mockUser.id,
+      equipmentId: "eq-1",
+      type: "VISUAL",
+      result: "PASS",
+      timestamp: new Date(timestamp),
+      testCode: null,
+      requirementKey: null,
+      hoursUsed: null,
+      notes: null,
     };
     const mockTx: MockTx = {
-      testLog: { create: vi.fn().mockResolvedValue(stored), findUnique: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(stored) },
-      equipment: { findUnique: vi.fn().mockResolvedValue({ status: "ON_RUN", removedAt: null }), update: vi.fn() },
+      testLog: {
+        create: vi.fn().mockResolvedValue(stored),
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValue(stored),
+      },
+      equipment: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ status: "ON_RUN", removedAt: null }),
+        update: vi.fn(),
+      },
     };
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) =>
-      (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx));
+      (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx),
+    );
     expect((await POST(request("PASS"))).status).toBe(201);
     expect((await POST(request("PASS"))).status).toBe(201);
     expect((await POST(request("FAIL"))).status).toBe(409);
     expect(mockTx.testLog.create).toHaveBeenCalledTimes(1);
-    expect(mockTx.testLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ id: stored.id }) });
+    expect(mockTx.testLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ id: stored.id }),
+    });
     expect(mockTx.equipment.update).not.toHaveBeenCalled();
+  });
+
+  it("marks equipment off the run after an after-use FAIL and does not clear OTR on after-use PASS", async () => {
+    const failTx: MockTx = {
+      testLog: { create: vi.fn().mockResolvedValue({ id: "log-u-fail" }) },
+      equipment: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ status: "ON_RUN", removedAt: null }),
+        update: vi.fn(),
+      },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb) =>
+      (cb as unknown as (tx: MockTx) => Promise<TestLog>)(failTx),
+    );
+    expect(
+      (
+        await POST(
+          new Request("http://localhost/api/tests/log", {
+            method: "POST",
+            body: JSON.stringify({
+              equipmentId: "eq-1",
+              type: "FUNCTIONAL",
+              testCode: "U",
+              result: "FAIL",
+            }),
+          }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(failTx.equipment.update).toHaveBeenCalledWith({
+      where: { id: "eq-1" },
+      data: { status: "OFF_RUN" },
+    });
+
+    const passTx: MockTx = {
+      testLog: { create: vi.fn().mockResolvedValue({ id: "log-u-pass" }) },
+      equipment: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ status: "OFF_RUN", removedAt: null }),
+        update: vi.fn(),
+      },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb) =>
+      (cb as unknown as (tx: MockTx) => Promise<TestLog>)(passTx),
+    );
+    expect(
+      (
+        await POST(
+          new Request("http://localhost/api/tests/log", {
+            method: "POST",
+            body: JSON.stringify({
+              equipmentId: "eq-1",
+              type: "FUNCTIONAL",
+              testCode: "U",
+              result: "PASS",
+            }),
+          }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(passTx.equipment.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects after-use submissions that are not functional checks", async () => {
+    const mockTx: MockTx = {
+      testLog: { create: vi.fn() },
+      equipment: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ status: "ON_RUN", removedAt: null }),
+        update: vi.fn(),
+      },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb) =>
+      (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx),
+    );
+    expect(
+      (
+        await POST(
+          new Request("http://localhost/api/tests/log", {
+            method: "POST",
+            body: JSON.stringify({
+              equipmentId: "eq-1",
+              type: "ACCEPTANCE",
+              testCode: "U",
+              result: "PASS",
+            }),
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(mockTx.testLog.create).not.toHaveBeenCalled();
   });
 });
