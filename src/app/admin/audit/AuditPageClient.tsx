@@ -88,7 +88,10 @@ export default function AuditPageClient({
       if (!res.ok) throw new Error("Failed to delete log");
       refetch();
     } catch (err) {
-      alert("Error deleting log: " + (err instanceof Error ? err.message : "Unknown error"));
+      alert(
+        "Error deleting log: " +
+          (err instanceof Error ? err.message : "Unknown error"),
+      );
     }
   };
 
@@ -241,7 +244,11 @@ export default function AuditPageClient({
                       </td>
                       <td className="px-4 py-4 text-sm">
                         <span className="bg-slate-100 px-2 py-0.5 rounded text-slate-700 text-xs font-bold uppercase">
-                          {log.testName || log.type}
+                          {log.testName ||
+                            (log.testCode === "U"
+                              ? "After Use"
+                              : log.testCode) ||
+                            log.type}
                         </span>
                       </td>
                       <td className="px-4 py-4 text-sm">

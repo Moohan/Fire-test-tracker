@@ -475,6 +475,18 @@ function DashboardContent() {
               </div>
             )}
           </div>
+          <div className="mb-4">
+            <Link
+              href="/after-use"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md bg-sfrs-red px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-sfrs-red/90"
+            >
+              After-Use Check
+            </Link>
+            <p className="mt-2 text-sm text-slate-600">
+              Record checks after an incident or drill. After-use passes do not
+              replace weekly, monthly, quarterly or annual requirements.
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-4 mb-4">
             <label className="text-sm font-medium">
               Locker
