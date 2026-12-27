@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession, signOut } from "next-auth/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { enGB } from "date-fns/locale";
 import Link from "next/link";
@@ -9,6 +9,11 @@ import { useState, useEffect, useSyncExternalStore, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { effectiveLocker, lockerKey, lockerLabel } from "./locker";
 import { BulkWeeklySignOff } from "./bulk-weekly-sign-off";
+import { saveDashboardCache } from "@/lib/offline-cache";
+import {
+  LogTestForm,
+  type EquipmentWithRequirements,
+} from "@/app/log/log-test-form";
 
 // Local storage helper for offline sync status
 const subscribe = (callback: () => void) => {
@@ -41,6 +46,7 @@ interface EquipmentItem {
   expiryDate: string | null;
   trackHours: boolean;
   requirementsProvisional?: boolean;
+  requirements?: EquipmentWithRequirements["requirements"];
   compliance: Array<{
     id?: string;
     name?: string | null;
@@ -65,7 +71,6 @@ const formatUserName = (user: TestLogUser | undefined) => {
   return `${rolePrefix} ${lastName}`.trim();
 };
 
-
 function DashboardSkeleton() {
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 animate-pulse">
@@ -82,7 +87,10 @@ function DashboardSkeleton() {
           <div className="h-4 w-40 bg-slate-200 rounded mb-4"></div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {[...Array(8)].map((_, i) => (
-              <div key={i} className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden h-64 flex flex-col p-4 space-y-4">
+              <div
+                key={i}
+                className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden h-64 flex flex-col p-4 space-y-4"
+              >
                 <div className="flex justify-between">
                   <div className="h-6 w-32 bg-slate-200 rounded"></div>
                   <div className="h-5 w-12 bg-slate-100 rounded-full"></div>
@@ -107,10 +115,13 @@ function DashboardSkeleton() {
 
 function DashboardContent() {
   const { data: session } = useSession();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const [showQueuedMessage, setShowQueuedMessage] = useState(false);
   const [locker, setLocker] = useState("");
   const [outstandingOnly, setOutstandingOnly] = useState(false);
+  const [offlineLogItem, setOfflineLogItem] =
+    useState<EquipmentWithRequirements | null>(null);
 
   useEffect(() => {
     if (searchParams.get("queued") === "true") {
@@ -139,10 +150,21 @@ function DashboardContent() {
     queryFn: async () => {
       const res = await fetch("/api/dashboard");
       if (!res.ok) throw new Error("Failed to fetch dashboard data");
-      return res.json();
+      const data = await res.json();
+      saveDashboardCache(data);
+      return data;
     },
     refetchInterval: 30000,
   });
+
+  useEffect(() => {
+    if (!equipment) return;
+    for (const item of equipment) {
+      if (item.removedAt) continue;
+      queryClient.setQueryData(["equipment-item", item.id], item);
+      if (navigator.onLine) void fetch(`/api/equipment/${item.id}`);
+    }
+  }, [equipment, queryClient]);
 
   if (isLoading) return <DashboardSkeleton />;
 
@@ -156,11 +178,16 @@ function DashboardContent() {
   const activeEquipment = (equipment || []).filter((e) => !e.removedAt);
   const removedEquipment = (equipment || []).filter((e) => e.removedAt);
 
-  const lockers = Array.from(new Set(activeEquipment.map((item) => lockerKey(item.location)))).sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true }));
+  const lockers = Array.from(
+    new Set(activeEquipment.map((item) => lockerKey(item.location))),
+  ).sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true }));
   const selectedLocker = effectiveLocker(locker, lockers);
-  const visibleLockers = lockers.filter((location) => selectedLocker === "" || location === selectedLocker);
+  const visibleLockers = lockers.filter(
+    (location) => selectedLocker === "" || location === selectedLocker,
+  );
   const needsAttention = (item: EquipmentItem) =>
-    item.status === "OFF_RUN" || item.compliance.some((c) => c.status !== "PASSED");
+    item.status === "OFF_RUN" ||
+    item.compliance.some((c) => c.status !== "PASSED");
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -219,8 +246,14 @@ function DashboardContent() {
               <h2 className="text-lg font-bold text-slate-900 leading-tight truncate">
                 {item.name}
               </h2>
-              {item.isGroup && <p className="text-xs text-slate-600">Equipment group</p>}
-              {item.requirementsProvisional && <p className="text-xs font-bold text-amber-700">Provisional requirements — verify against SFRS instructions</p>}
+              {item.isGroup && (
+                <p className="text-xs text-slate-600">Equipment group</p>
+              )}
+              {item.requirementsProvisional && (
+                <p className="text-xs font-bold text-amber-700">
+                  Provisional requirements — verify against SFRS instructions
+                </p>
+              )}
             </div>
             <span
               className={`flex-shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${badge.classes}`}
@@ -302,14 +335,29 @@ function DashboardContent() {
           )}
         </div>
         <div className="bg-slate-50 p-3 border-t border-slate-200 flex space-x-2">
-          {!item.removedAt && (
-            <Link
-              href={`/log/${item.id}`}
-              className="flex-1 bg-white border border-slate-300 text-slate-700 text-xs font-bold py-2.5 px-3 rounded-md text-center hover:bg-slate-50 min-h-[44px] flex items-center justify-center uppercase tracking-wider shadow-sm"
-            >
-              Log Test
-            </Link>
-          )}
+          {!item.removedAt &&
+            (isOnline ? (
+              <Link
+                href={`/log/${item.id}`}
+                className="flex-1 bg-white border border-slate-300 text-slate-700 text-xs font-bold py-2.5 px-3 rounded-md text-center hover:bg-slate-50 min-h-[44px] flex items-center justify-center uppercase tracking-wider shadow-sm"
+              >
+                Log Test
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!item.requirements) return;
+                  setOfflineLogItem({
+                    ...item,
+                    requirements: item.requirements,
+                  });
+                }}
+                className="flex-1 bg-white border border-slate-300 text-slate-700 text-xs font-bold py-2.5 px-3 rounded-md text-center hover:bg-slate-50 min-h-[44px] flex items-center justify-center uppercase tracking-wider shadow-sm"
+              >
+                Log Test
+              </button>
+            ))}
           {item.procedurePath && (
             <a
               href={item.procedurePath}
@@ -361,10 +409,46 @@ function DashboardContent() {
         {showQueuedMessage && (
           <div className="bg-sfrs-green text-white p-4 rounded-md shadow-lg flex items-center justify-between">
             <span className="font-bold">Test result queued successfully!</span>
-            <button onClick={() => setShowQueuedMessage(false)} className="p-1" aria-label="Dismiss notification">
+            <button
+              onClick={() => setShowQueuedMessage(false)}
+              className="p-1"
+              aria-label="Dismiss notification"
+            >
               ✕
             </button>
           </div>
+        )}
+
+        {offlineLogItem && (
+          <section className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">
+                  Record Test
+                </h2>
+                <p className="text-sm text-slate-500">{offlineLogItem.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOfflineLogItem(null)}
+                className="min-h-[44px] min-w-[44px] px-3 text-sm font-bold text-slate-600"
+              >
+                Back
+              </button>
+            </div>
+            <LogTestForm
+              item={offlineLogItem}
+              isOffline={!isOnline}
+              onRecorded={() => {
+                setOfflineLogItem(null);
+                void refetch();
+              }}
+              onQueued={() => {
+                setOfflineLogItem(null);
+                setShowQueuedMessage(true);
+              }}
+            />
+          </section>
         )}
 
         <section>
@@ -399,48 +483,103 @@ function DashboardContent() {
               >
                 <option value="">All lockers</option>
                 {lockers.map((location) => (
-                  <option key={location} value={location}>{lockerLabel(location)}</option>
+                  <option key={location} value={location}>
+                    {lockerLabel(location)}
+                  </option>
                 ))}
               </select>
             </label>
             <label className="flex items-center gap-2 text-sm min-h-[44px] min-w-[44px]">
-              <input type="checkbox" checked={outstandingOnly} onChange={(event) => setOutstandingOnly(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={outstandingOnly}
+                onChange={(event) => setOutstandingOnly(event.target.checked)}
+              />
               Needs attention only
             </label>
           </div>
           {visibleLockers.map((location) => {
-            const items = activeEquipment.filter((item) => lockerKey(item.location) === location);
+            const items = activeEquipment.filter(
+              (item) => lockerKey(item.location) === location,
+            );
             const requirements = items.flatMap((item) => item.compliance);
-            const passed = requirements.filter((requirement) => requirement.status === "PASSED").length;
-            const visible = outstandingOnly ? items.filter(needsAttention) : items;
+            const passed = requirements.filter(
+              (requirement) => requirement.status === "PASSED",
+            ).length;
+            const visible = outstandingOnly
+              ? items.filter(needsAttention)
+              : items;
             return (
               <section key={location} className="mb-6">
-                <h3 className="font-bold text-slate-900">{lockerLabel(location)}</h3>
+                <h3 className="font-bold text-slate-900">
+                  {lockerLabel(location)}
+                </h3>
                 <p className="text-sm text-slate-600 mb-3">
-                  {passed} of {requirements.length} recurring requirements passed · {items.filter(needsAttention).length} of {items.length} equipment records need attention
+                  {passed} of {requirements.length} recurring requirements
+                  passed · {items.filter(needsAttention).length} of{" "}
+                  {items.length} equipment records need attention
                 </p>
-                <BulkWeeklySignOff online={isOnline} ownerId={session?.user?.id} refresh={() => { void refetch(); }} rows={visible.flatMap((item) => {
-                  if (item.status !== "ON_RUN" || item.requirementsProvisional || item.trackHours
-                    || (item.expiryDate && new Date(item.expiryDate) < new Date())) return [];
-                  const choices = item.compliance.flatMap((check) =>
-                    check.id && check.windowId && check.frequency === "WEEKLY"
-                    && ["VISUAL", "FUNCTIONAL"].includes(check.type)
-                    && ["OUTSTANDING", "OVERDUE"].includes(check.status)
-                      ? [{ id: check.id, windowId: check.windowId, label: check.name || (check.type === "VISUAL" ? "Visual" : "Functional") }]
-                      : [],
-                  );
-                  const identity = item.sfrsId || item.mfrId || item.externalId;
-                  const label = item.name + " (" + (item.isGroup ? "group, " : "") + identity + ")";
-                  return choices.length ? [{ equipmentId: item.id, label, choices }] : [];
-                })} />
+                <BulkWeeklySignOff
+                  online={isOnline}
+                  ownerId={session?.user?.id}
+                  refresh={() => {
+                    void refetch();
+                  }}
+                  rows={visible.flatMap((item) => {
+                    if (
+                      item.status !== "ON_RUN" ||
+                      item.requirementsProvisional ||
+                      item.trackHours ||
+                      (item.expiryDate &&
+                        new Date(item.expiryDate) < new Date())
+                    )
+                      return [];
+                    const choices = item.compliance.flatMap((check) =>
+                      check.id &&
+                      check.windowId &&
+                      check.frequency === "WEEKLY" &&
+                      ["VISUAL", "FUNCTIONAL"].includes(check.type) &&
+                      ["OUTSTANDING", "OVERDUE"].includes(check.status)
+                        ? [
+                            {
+                              id: check.id,
+                              windowId: check.windowId,
+                              label:
+                                check.name ||
+                                (check.type === "VISUAL"
+                                  ? "Visual"
+                                  : "Functional"),
+                            },
+                          ]
+                        : [],
+                    );
+                    const identity =
+                      item.sfrsId || item.mfrId || item.externalId;
+                    const label =
+                      item.name +
+                      " (" +
+                      (item.isGroup ? "group, " : "") +
+                      identity +
+                      ")";
+                    return choices.length
+                      ? [{ equipmentId: item.id, label, choices }]
+                      : [];
+                  })}
+                />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {visible.map(renderEquipmentCard)}
                 </div>
-                {visible.length === 0 && <p className="text-sm text-slate-500">No matching equipment.</p>}
+                {visible.length === 0 && (
+                  <p className="text-sm text-slate-500">
+                    No matching equipment.
+                  </p>
+                )}
               </section>
             );
           })}
-          {visibleLockers.length === 0 && <p className="text-sm text-slate-500">No matching lockers.</p>}
+          {visibleLockers.length === 0 && (
+            <p className="text-sm text-slate-500">No matching lockers.</p>
+          )}
         </section>
 
         {removedEquipment.length > 0 && (
@@ -472,9 +611,7 @@ function DashboardContent() {
 
 export default function Dashboard() {
   return (
-    <Suspense
-      fallback={<DashboardSkeleton />}
-    >
+    <Suspense fallback={<DashboardSkeleton />}>
       <DashboardContent />
     </Suspense>
   );
