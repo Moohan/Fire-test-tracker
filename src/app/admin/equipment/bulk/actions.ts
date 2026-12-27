@@ -92,14 +92,20 @@ export async function bulkUploadEquipment(formData: FormData) {
             "Multiple rows resolve to the same SFRS ID.",
           );
         }
-        const incomingNamedKeys = plan.flatMap(
-          ({ named }) => named?.map((test) => test.testKey) ?? [],
+        const incomingNamedKeys = new Set(
+          plan.flatMap(({ named }) => named?.map((test) => test.testKey) ?? []),
         );
-        if (incomingNamedKeys.length) {
-          const claimed = await db.testRequirement.findMany({
-            where: { testKey: { in: incomingNamedKeys } },
-            select: { testKey: true, equipmentId: true },
-          });
+        if (incomingNamedKeys.size) {
+          const claimed = (
+            await db.testRequirement.findMany({
+              where: { testKey: { not: null } },
+              select: { testKey: true, equipmentId: true },
+            })
+          ).filter(
+            (requirement) =>
+              requirement.testKey &&
+              incomingNamedKeys.has(requirement.testKey.toLowerCase()),
+          );
           const planByEquipmentId = new Map(
             plan.flatMap((item) =>
               item.existing ? [[item.existing.id, item] as const] : [],
@@ -109,7 +115,10 @@ export async function bulkUploadEquipment(formData: FormData) {
             if (!requirement.testKey) continue;
             const owner = planByEquipmentId.get(requirement.equipmentId);
             const claimant = plan.find((item) =>
-              item.named?.some((test) => test.testKey === requirement.testKey),
+              item.named?.some(
+                (test) =>
+                  test.testKey === requirement.testKey?.toLowerCase(),
+              ),
             );
             if (!claimant) continue;
             // A Named_Tests column replaces named requirements for every row in the file,
@@ -117,6 +126,26 @@ export async function bulkUploadEquipment(formData: FormData) {
             if (!owner) {
               throw new ImportValidationError(
                 `Named test key ${requirement.testKey} is already used by other equipment`,
+              );
+            }
+          }
+        }
+        for (const { existing, named } of plan) {
+          if (!existing || named === undefined) continue;
+          for (const test of named) {
+            const previous = existing.requirements.find(
+              (requirement) =>
+                requirement.testKey?.toLowerCase() === test.testKey,
+            );
+            if (
+              previous &&
+              (previous.name !== test.name ||
+                (previous.instructions || "") !== test.instructions ||
+                previous.frequency !== test.frequency ||
+                previous.type !== test.type)
+            ) {
+              throw new ImportValidationError(
+                `Named test ${test.testKey} changed; use a new test key so previous passes do not count.`,
               );
             }
           }

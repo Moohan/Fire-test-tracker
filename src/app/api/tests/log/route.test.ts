@@ -127,7 +127,7 @@ describe("POST /api/tests/log", () => {
     vi.mocked(prisma.$transaction).mockImplementation(async (cb) => {
       return (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx);
     });
-    const requirementKey = "b4a412cf-260f-4b6d-aed7-1bf9ecf37ee5";
+    const requirementKey = "ba-visual";
     const req = new Request("http://localhost/api/tests/log", {
       method: "POST",
       body: JSON.stringify({

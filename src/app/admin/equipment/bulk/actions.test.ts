@@ -116,8 +116,8 @@ describe("bulkUploadEquipment named tests", () => {
         "preview",
       ),
     );
-    expect(replaced.preview?.[0].namedRequirements).toContain(
-      "Replace named tests",
+    expect(replaced.preview?.[0].namedRequirements).toBe(
+      "Replace named tests: Visual inspection (ba-visual, WEEKLY VISUAL); Cylinder seal check (ba-seal, MONTHLY FUNCTIONAL)",
     );
 
     const cleared = await bulkUploadEquipment(
@@ -235,6 +235,16 @@ describe("bulkUploadEquipment named tests", () => {
       "The file or equipment has changed. Preview the import again.",
     );
     expect(prisma.equipment.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects reusing a named test key after the procedure definition changes", async () => {
+    const result = await bulkUploadEquipment(
+      form(
+        'Equipment_ID,Name,Named_Tests\nDEMO-BA-01,BA set,"ba-visual|Updated visual inspection|WEEKLY|VISUAL"',
+        "preview",
+      ),
+    );
+    expect(result.error).toContain("use a new test key");
   });
 
   it("rejects a named test key already used by equipment outside the replacement set", async () => {

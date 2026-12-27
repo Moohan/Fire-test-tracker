@@ -49,6 +49,12 @@ describe("equipment CSV", () => {
 });
 
 describe("named test CSV", () => {
+  it("canonicalizes named test keys to lowercase", () => {
+    const [row] = parseEquipmentCSV(
+      'Equipment_ID,Name,Named_Tests\nDEMO-BA-01,BA set,"BA-Visual|Visual inspection|WEEKLY|VISUAL"',
+    );
+    expect(row.Named_Tests?.[0].testKey).toBe("ba-visual");
+  });
   it("parses named tests and optional instructions", () => {
     const [row] = parseEquipmentCSV(
       'Equipment_ID,Name,Named_Tests\nDEMO-BA-01,BA set,"ba-visual|Visual inspection|weekly|visual;ba-seal|Cylinder seal check|MONTHLY|FUNCTIONAL|Check the seal"',

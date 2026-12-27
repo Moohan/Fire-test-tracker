@@ -63,7 +63,7 @@ ba-visual|Visual inspection|WEEKLY|VISUAL;ba-seal|Cylinder seal check|MONTHLY|FU
 
 Rules:
 
-- `testKey` is required, unique, and may use letters, numbers, dots, underscores or hyphens.
+- `testKey` is required, unique, at most 80 characters, and must start with a letter or number. It may then use letters, numbers, dots, underscores or hyphens. Keys are stored in lowercase.
 - `Test Name` is required and limited to 120 characters.
 - `FREQUENCY` must be `WEEKLY`, `MONTHLY`, `QUARTERLY` or `ANNUAL`.
 - `TYPE` must be `VISUAL` or `FUNCTIONAL`.
@@ -73,7 +73,7 @@ Rules:
 - Duplicate names at the same frequency are rejected.
 - `|` and `;` cannot appear inside a field.
 
-Keep the same `testKey` when re-importing an unchanged named test so later imports stay aligned with that identity.
+Keep the same `testKey` when re-importing an unchanged named test so later imports stay aligned with that identity. If the name, instructions, frequency or type changes, use a new `testKey` so earlier passes do not count towards the revised check.
 
 ## Example rows in the synthetic template
 

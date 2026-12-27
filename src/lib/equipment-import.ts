@@ -29,8 +29,9 @@ export const namedTestKeySchema = z
   .max(80)
   .regex(
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/,
-    "test key must use letters, numbers, dots, underscores or hyphens",
-  );
+    "test key must start with a letter or number and use letters, numbers, dots, underscores or hyphens",
+  )
+  .transform((value) => value.toLowerCase());
 
 export const namedImportTestSchema = namedRequirementSchema.extend({
   testKey: namedTestKeySchema,

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { z } from "zod";
+import { namedTestKeySchema } from "@/lib/equipment-import";
 
 const LogSchema = z.object({
   equipmentId: z.string(),
@@ -10,7 +11,7 @@ const LogSchema = z.object({
   ownerId: z.string().min(1).max(128).optional(),
   type: z.string().min(1),
   testCode: z.string().optional(),
-  requirementKey: z.string().uuid().optional(),
+  requirementKey: namedTestKeySchema.optional(),
   result: z.enum(["PASS", "FAIL"]),
   hoursUsed: z.string().optional(),
   notes: z.string().optional(),
