@@ -5,7 +5,7 @@ const { prisma, ensureAdmin, revalidatePath } = vi.hoisted(() => ({
   prisma: {
     $transaction: vi.fn(),
     equipment: { findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
-    testRequirement: { findMany: vi.fn() },
+    testRequirement: { findMany: vi.fn(), deleteMany: vi.fn() },
   },
   ensureAdmin: vi.fn(),
   revalidatePath: vi.fn(),
@@ -90,6 +90,7 @@ describe("bulkUploadEquipment named tests", () => {
     ensureAdmin.mockResolvedValue({ user: { role: "ADMIN" } });
     prisma.equipment.findMany.mockImplementation(async () => inventory);
     prisma.testRequirement.findMany.mockResolvedValue([]);
+    prisma.testRequirement.deleteMany.mockResolvedValue({ count: 0 });
     prisma.equipment.update.mockResolvedValue({});
     prisma.equipment.create.mockResolvedValue({});
     prisma.$transaction.mockImplementation(
@@ -150,6 +151,7 @@ describe("bulkUploadEquipment named tests", () => {
       ),
     );
     expect(imported.error).toBeNull();
+    expect(prisma.testRequirement.deleteMany).not.toHaveBeenCalled();
     expect(prisma.equipment.update).toHaveBeenCalledWith({
       where: { id: "eq-1" },
       data: expect.objectContaining({
@@ -173,13 +175,13 @@ describe("bulkUploadEquipment named tests", () => {
       ),
     );
     expect(imported.error).toBeNull();
+    expect(prisma.testRequirement.deleteMany).toHaveBeenCalledWith({
+      where: { equipmentId: { in: ["eq-1"] }, testKey: { not: null } },
+    });
     expect(prisma.equipment.update).toHaveBeenCalledWith({
       where: { id: "eq-1" },
-      data: expect.objectContaining({
-        requirements: {
-          deleteMany: [{ testKey: { not: null } }],
-          create: [],
-        },
+      data: expect.not.objectContaining({
+        requirements: expect.anything(),
       }),
     });
     expect(prisma).not.toHaveProperty("testLog");
@@ -193,11 +195,13 @@ describe("bulkUploadEquipment named tests", () => {
       form(csv, "import", preview.token ?? undefined),
     );
     expect(imported.error).toBeNull();
+    expect(prisma.testRequirement.deleteMany).toHaveBeenCalledWith({
+      where: { equipmentId: { in: ["eq-1"] }, testKey: { not: null } },
+    });
     expect(prisma.equipment.update).toHaveBeenCalledWith({
       where: { id: "eq-1" },
       data: expect.objectContaining({
         requirements: {
-          deleteMany: [{ testKey: { not: null } }],
           create: [
             {
               testKey: "ba-seal",
@@ -244,5 +248,90 @@ describe("bulkUploadEquipment named tests", () => {
       ),
     );
     expect(result.error).toContain("already used by other equipment");
+  });
+
+  it("clears existing named requirements before moving or swapping a testKey between rows", async () => {
+    const pump: InventoryItem = {
+      ...structuredClone(existing),
+      id: "eq-2",
+      externalId: "DEMO-PUMP-01",
+      name: "Portable pump",
+      location: "Demo pump bay",
+      sfrsId: "SYN-1003",
+      mfrId: "MFR-DEMO-03",
+      requirements: [
+        {
+          id: "named-2",
+          frequency: "WEEKLY",
+          type: "FUNCTIONAL",
+          name: "Pump prime check",
+          instructions: "",
+          testKey: "pump-prime",
+        },
+      ],
+    };
+    inventory = [structuredClone(existing), pump];
+    prisma.testRequirement.findMany.mockResolvedValue([
+      { testKey: "ba-visual", equipmentId: "eq-1" },
+      { testKey: "pump-prime", equipmentId: "eq-2" },
+    ]);
+    const callOrder: string[] = [];
+    prisma.testRequirement.deleteMany.mockImplementation(async () => {
+      callOrder.push("deleteNamed");
+      return { count: 2 };
+    });
+    prisma.equipment.update.mockImplementation(async ({ where }) => {
+      callOrder.push(`update:${where.id}`);
+      return {};
+    });
+
+    const csv =
+      'Equipment_ID,Name,Named_Tests\nDEMO-PUMP-01,Portable pump,"ba-visual|Visual inspection|WEEKLY|VISUAL"\nDEMO-BA-01,BA set,"pump-prime|Pump prime check|WEEKLY|FUNCTIONAL"';
+    const preview = await bulkUploadEquipment(form(csv, "preview"));
+    expect(preview.error).toBeNull();
+    const imported = await bulkUploadEquipment(
+      form(csv, "import", preview.token ?? undefined),
+    );
+    expect(imported.error).toBeNull();
+    expect(prisma.testRequirement.deleteMany).toHaveBeenCalledWith({
+      where: {
+        equipmentId: { in: ["eq-2", "eq-1"] },
+        testKey: { not: null },
+      },
+    });
+    expect(callOrder[0]).toBe("deleteNamed");
+    expect(callOrder.slice(1)).toEqual(["update:eq-2", "update:eq-1"]);
+    expect(prisma.equipment.update).toHaveBeenNthCalledWith(1, {
+      where: { id: "eq-2" },
+      data: expect.objectContaining({
+        requirements: {
+          create: [
+            {
+              testKey: "ba-visual",
+              name: "Visual inspection",
+              instructions: "",
+              frequency: "WEEKLY",
+              type: "VISUAL",
+            },
+          ],
+        },
+      }),
+    });
+    expect(prisma.equipment.update).toHaveBeenNthCalledWith(2, {
+      where: { id: "eq-1" },
+      data: expect.objectContaining({
+        requirements: {
+          create: [
+            {
+              testKey: "pump-prime",
+              name: "Pump prime check",
+              instructions: "",
+              frequency: "WEEKLY",
+              type: "FUNCTIONAL",
+            },
+          ],
+        },
+      }),
+    });
   });
 });

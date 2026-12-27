@@ -159,6 +159,20 @@ export async function bulkUploadEquipment(formData: FormData) {
               "The file or equipment has changed. Preview the import again.",
             );
           }
+          // Clear named requirements for every replaced row before recreating
+          // them, so a testKey can move between equipment in the same file.
+          const existingNamedReplacementIds = plan.flatMap(
+            ({ existing, named }) =>
+              existing && named !== undefined ? [existing.id] : [],
+          );
+          if (existingNamedReplacementIds.length) {
+            await db.testRequirement.deleteMany({
+              where: {
+                equipmentId: { in: existingNamedReplacementIds },
+                testKey: { not: null },
+              },
+            });
+          }
           for (const {
             existing,
             data,
@@ -168,21 +182,18 @@ export async function bulkUploadEquipment(formData: FormData) {
           } of plan) {
             const namedCreates = namedRequirementCreates(named ?? []);
             if (existing) {
-              const deleteMany = [
-                ...(supplied.length
-                  ? [
-                      {
-                        testKey: null,
-                        frequency: {
-                          in: supplied.map(
-                            (requirement) => requirement.frequency,
-                          ),
-                        },
+              const deleteMany = supplied.length
+                ? [
+                    {
+                      testKey: null,
+                      frequency: {
+                        in: supplied.map(
+                          (requirement) => requirement.frequency,
+                        ),
                       },
-                    ]
-                  : []),
-                ...(named !== undefined ? [{ testKey: { not: null } }] : []),
-              ];
+                    },
+                  ]
+                : [];
               await db.equipment.update({
                 where: { id: existing.id },
                 data: {
