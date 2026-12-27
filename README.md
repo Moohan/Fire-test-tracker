@@ -31,4 +31,6 @@ Open <http://localhost:3000> and sign in as `admin` with the local `ADMIN_PASSWO
 
 The [project specification](Project_spec.md) and [development plan](DEVELOPMENT_PLAN.md) describe intended behaviour; planned items may not be implemented yet.
 
+Equipment CSV import, including named recurring tests, is documented in [docs/equipment-import.md](docs/equipment-import.md). Use the [synthetic example template](docs/examples/equipment-import-template.csv) for local trials.
+
 [MIT licence](LICENSE).

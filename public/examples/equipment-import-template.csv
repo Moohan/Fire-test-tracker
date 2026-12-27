@@ -1,0 +1,6 @@
+Equipment_ID,Name,Location,SFRS_ID,Manufacturer_ID,Is_Group,Requirements_Provisional,Weekly_Test_Type,Monthly_Test_Type,Quarterly_Test_Type,Annual_Test_Type,Named_Tests
+DEMO-HYDRANT-01,Hydrant key,Demo cab,SYN-1001,MFR-DEMO-01,FALSE,FALSE,VISUAL,FUNCTIONAL,,,
+DEMO-BA-01,BA set,Demo BA room,SYN-1002,MFR-DEMO-02,FALSE,FALSE,VISUAL,,,,"ba-visual|Visual inspection|WEEKLY|VISUAL;ba-seal|Cylinder seal check|MONTHLY|FUNCTIONAL"
+DEMO-PUMP-01,Portable pump,Demo pump bay,SYN-1003,MFR-DEMO-03,FALSE,FALSE,,FUNCTIONAL,VISUAL,,"pump-prime|Pump prime check|WEEKLY|FUNCTIONAL;pump-hose|Hose coupling check|MONTHLY|VISUAL"
+DEMO-LADDER-01,Extension ladder,Demo ladder store,SYN-1004,MFR-DEMO-04,FALSE,FALSE,VISUAL,,,FUNCTIONAL,"ladder-rungs|Rung and stile check|MONTHLY|VISUAL;ladder-hooks|Hook and lock check|QUARTERLY|FUNCTIONAL"
+DEMO-BA-GROUP,BA set group,Demo BA store,,,TRUE,TRUE,VISUAL,,,,"group-visual|Group visual check|WEEKLY|VISUAL"
