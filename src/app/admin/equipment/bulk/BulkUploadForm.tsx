@@ -11,7 +11,8 @@ export default function BulkUploadForm() {
   const [results, setResults] = useState<number | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<Awaited<ReturnType<typeof bulkUploadEquipment>>["preview"]>(null);
+  const [preview, setPreview] =
+    useState<Awaited<ReturnType<typeof bulkUploadEquipment>>["preview"]>(null);
   const [previewToken, setPreviewToken] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -41,7 +42,9 @@ export default function BulkUploadForm() {
       } else if (confirming) {
         setResults(res.success);
         setWarning(res.warning);
-        void queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] });
+        void queryClient.invalidateQueries({
+          queryKey: ["equipment-dashboard"],
+        });
         setPreview(null);
         setPreviewToken(null);
       } else {
@@ -49,7 +52,9 @@ export default function BulkUploadForm() {
         setPreviewToken(res.token);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An unexpected error occurred");
+      setError(
+        err instanceof Error ? err.message : "An unexpected error occurred",
+      );
     } finally {
       setIsPending(false);
     }
@@ -73,7 +78,9 @@ export default function BulkUploadForm() {
       {results !== null && (
         <div className="p-4 bg-slate-50 border border-slate-200 rounded-md space-y-2">
           <p className="font-bold text-slate-900">Upload Complete</p>
-          <p className="text-sm text-slate-600">Successfully processed {results} items.</p>
+          <p className="text-sm text-slate-600">
+            Successfully processed {results} items.
+          </p>
           {warning && <p className="text-sm text-amber-700">{warning}</p>}
         </div>
       )}
@@ -94,8 +101,12 @@ export default function BulkUploadForm() {
               className="flex flex-col items-center justify-center w-full h-44 border-2 border-slate-300 border-dashed rounded-lg cursor-pointer bg-slate-50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-sfrs-red focus:border-transparent transition-colors"
             >
               <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                <p className="mb-2 text-sm text-slate-500 font-medium">Click to upload or drag and drop</p>
-                <p className="text-xs text-slate-400">CSV files only · maximum {MAX_IMPORT_ROWS} rows, 256 KiB</p>
+                <p className="mb-2 text-sm text-slate-500 font-medium">
+                  Click to upload or drag and drop
+                </p>
+                <p className="text-xs text-slate-400">
+                  CSV files only · maximum {MAX_IMPORT_ROWS} rows, 256 KiB
+                </p>
               </div>
               <input
                 id="file"
@@ -106,7 +117,12 @@ export default function BulkUploadForm() {
                 required
                 ref={fileInputRef}
                 disabled={isPending}
-                onChange={() => { setPreview(null); setPreviewToken(null); setResults(null); setError(null); }}
+                onChange={() => {
+                  setPreview(null);
+                  setPreviewToken(null);
+                  setResults(null);
+                  setError(null);
+                }}
               />
             </label>
           </div>
@@ -114,21 +130,59 @@ export default function BulkUploadForm() {
 
         {preview && (
           <div className="space-y-2">
-            <p className="font-bold">Review {preview.length} equipment entries</p>
-            <p className="text-sm">Updates replace generic requirements for frequencies supplied in the file; named tests, other frequencies and test history are retained.</p>
+            <p className="font-bold">
+              Review {preview.length} equipment entries
+            </p>
+            <p className="text-sm">
+              Updates replace generic requirements for frequencies supplied in
+              the file. When Named_Tests is present, named tests are replaced or
+              cleared. Other frequencies and test history are retained.
+            </p>
             <ul className="divide-y max-h-96 overflow-y-auto border rounded">
               {preview.map((item) => (
                 <li key={item.id} className="p-3 text-sm">
-                  <strong>{item.action}: {item.name}</strong> ({item.id})<br />
-                  {item.location} {item.isGroup ? " · Group" : ""} {item.provisional ? " · Provisional" : ""}<br />
-                  {item.previousName && <p>Previously: {item.previousName} (local ID: {item.previousLocalId}; SFRS ID: {item.previousSfrsId || "none"})</p>}
+                  <strong>
+                    {item.action}: {item.name}
+                  </strong>{" "}
+                  ({item.id})<br />
+                  {item.location} {item.isGroup ? " · Group" : ""}{" "}
+                  {item.provisional ? " · Provisional" : ""}
+                  <br />
+                  {item.previousName && (
+                    <p>
+                      Previously: {item.previousName} (local ID:{" "}
+                      {item.previousLocalId}; SFRS ID:{" "}
+                      {item.previousSfrsId || "none"})
+                    </p>
+                  )}
                   <p>SFRS ID: {item.sfrsId || "none"}</p>
-                  <p>Manufacturer ID: {item.previousName ? `${item.previousMfrId || "none"} → ` : ""}{item.mfrId || "none"}</p>
-                  {item.requirements || "No changes to test frequencies supplied"}
+                  <p>
+                    Manufacturer ID:{" "}
+                    {item.previousName
+                      ? `${item.previousMfrId || "none"} → `
+                      : ""}
+                    {item.mfrId || "none"}
+                  </p>
+                  <p>
+                    Generic tests:{" "}
+                    {item.requirements ||
+                      "No changes to test frequencies supplied"}
+                  </p>
+                  <p>Named tests: {item.namedRequirements}</p>
                 </li>
               ))}
             </ul>
-            <button type="button" onClick={() => { setPreview(null); setPreviewToken(null); }} disabled={isPending} className="min-h-[44px] border rounded px-4">Cancel preview</button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreview(null);
+                setPreviewToken(null);
+              }}
+              disabled={isPending}
+              className="min-h-[44px] min-w-[44px] border rounded px-4"
+            >
+              Cancel preview
+            </button>
           </div>
         )}
         <div className="pt-6 border-t border-slate-100">
@@ -137,7 +191,11 @@ export default function BulkUploadForm() {
             disabled={isPending}
             className="w-full bg-sfrs-red text-white font-bold py-4 px-6 rounded-md shadow-lg hover:bg-sfrs-red/90 active:scale-[0.98] transition-all min-h-[44px] disabled:opacity-50"
           >
-            {isPending ? "Processing..." : preview ? "Confirm import" : "Preview import"}
+            {isPending
+              ? "Processing..."
+              : preview
+                ? "Confirm import"
+                : "Preview import"}
           </button>
         </div>
       </form>
