@@ -5,6 +5,8 @@ import Dexie, { Table } from "dexie";
 export interface PendingTestLog {
   id?: number;
   equipmentId: string;
+  submissionId?: string;
+  ownerId?: string;
   type: string;
   testCode?: string;
   requirementKey?: string;
@@ -16,8 +18,20 @@ export interface PendingTestLog {
   failedAt?: string;
 }
 
+export interface PendingWeeklyBatch {
+  submissionId: string;
+  ownerId: string;
+  timestamp: string;
+  confirmed: true;
+  windowId: string;
+  items: { equipmentId: string; requirementId: string }[];
+  syncError?: string;
+  failedAt?: string;
+}
+
 export class ETTDatabase extends Dexie {
   pendingLogs!: Table<PendingTestLog>;
+  pendingWeeklyBatches!: Table<PendingWeeklyBatch, string>;
 
   constructor() {
     super("ETTDatabase");
@@ -32,6 +46,7 @@ export class ETTDatabase extends Dexie {
         // and existing records remain valid for version 3.
         // Migration logic if needed
       });
+    this.version(4).stores({ pendingWeeklyBatches: "submissionId" });
   }
 }
 

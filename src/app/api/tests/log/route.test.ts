@@ -26,7 +26,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 type MockTx = {
-  testLog: { create: ReturnType<typeof vi.fn> };
+  testLog: { create: ReturnType<typeof vi.fn>; findUnique?: ReturnType<typeof vi.fn> };
   equipment: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
   testRequirement?: { findFirst: ReturnType<typeof vi.fn> };
 };
@@ -222,6 +222,32 @@ describe("POST /api/tests/log", () => {
     });
     await POST(req);
 
+    expect(mockTx.equipment.update).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges an exact individual replay and refuses to reuse its identifier", async () => {
+    const submissionId = "d312a5bf-6d2d-496b-851c-90b73c9a5394";
+    const timestamp = "2026-12-11T09:00:00Z";
+    const request = (result: string) => new Request("http://localhost/api/tests/log", {
+      method: "POST", body: JSON.stringify({
+        submissionId, ownerId: mockUser.id, timestamp, equipmentId: "eq-1", type: "VISUAL", result,
+      }),
+    });
+    const stored = {
+      id: "submission:" + submissionId, userId: mockUser.id, equipmentId: "eq-1", type: "VISUAL",
+      result: "PASS", timestamp: new Date(timestamp), testCode: null, requirementKey: null, hoursUsed: null, notes: null,
+    };
+    const mockTx: MockTx = {
+      testLog: { create: vi.fn().mockResolvedValue(stored), findUnique: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(stored) },
+      equipment: { findUnique: vi.fn().mockResolvedValue({ status: "ON_RUN", removedAt: null }), update: vi.fn() },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb) =>
+      (cb as unknown as (tx: MockTx) => Promise<TestLog>)(mockTx));
+    expect((await POST(request("PASS"))).status).toBe(201);
+    expect((await POST(request("PASS"))).status).toBe(201);
+    expect((await POST(request("FAIL"))).status).toBe(409);
+    expect(mockTx.testLog.create).toHaveBeenCalledTimes(1);
+    expect(mockTx.testLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ id: stored.id }) });
     expect(mockTx.equipment.update).not.toHaveBeenCalled();
   });
 });
