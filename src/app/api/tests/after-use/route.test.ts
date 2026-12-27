@@ -5,10 +5,12 @@ import { POST } from "./route";
 
 const tx = vi.hoisted(() => ({
   equipment: { findMany: vi.fn(), updateMany: vi.fn() },
-  testLog: { createMany: vi.fn() },
+  testLog: { createMany: vi.fn(), findFirst: vi.fn() },
   auditEvent: { findUnique: vi.fn(), create: vi.fn() },
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: vi.fn() } }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: { $transaction: vi.fn(), auditEvent: { findUnique: vi.fn() } },
+}));
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 
@@ -56,6 +58,7 @@ describe("after-use batch submission", () => {
       equipment("two"),
     ]);
     tx.testLog.createMany.mockResolvedValue({ count: 2 });
+    tx.testLog.findFirst.mockResolvedValue(null);
   });
 
   it("returns 401 when the tester is not signed in", async () => {
@@ -158,6 +161,31 @@ describe("after-use batch submission", () => {
     expect(tx.testLog.createMany).not.toHaveBeenCalled();
     expect(tx.auditEvent.create).not.toHaveBeenCalled();
     expect(tx.equipment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("does not let an older after-use FAIL override a later acceptance PASS", async () => {
+    tx.testLog.findFirst.mockResolvedValue({ id: "acceptance-1" });
+    expect((await POST(request(payload))).status).toBe(201);
+    expect(tx.testLog.createMany).toHaveBeenCalled();
+    expect(tx.equipment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges a concurrent exact replay after a receipt conflict", async () => {
+    const { createHash } = await import("node:crypto");
+    const { afterUseSchema } = await import("@/lib/after-use");
+    const metadata = JSON.stringify({
+      fingerprint: createHash("sha256")
+        .update(JSON.stringify(afterUseSchema.parse(payload)))
+        .digest("hex"),
+    });
+    vi.mocked(prisma.$transaction).mockRejectedValue({ code: "P2002" });
+    vi.mocked(prisma.auditEvent.findUnique).mockResolvedValue({
+      actorId: "tester",
+      metadata,
+    } as never);
+    const response = await POST(request(payload));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ count: 2, failed: 1 });
   });
 
   it("rejects a different signed-in tester before loading equipment", async () => {

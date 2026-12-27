@@ -90,7 +90,18 @@ export async function POST(request: Request) {
           hoursUsed,
           notes: afterUseNotes(incidentRef, item.notes),
         });
-        if (item.result === "FAIL") failedIds.push(item.equipmentId);
+        if (item.result === "FAIL") {
+          const laterAcceptance = await tx.testLog.findFirst({
+            where: {
+              equipmentId: item.equipmentId,
+              type: "ACCEPTANCE",
+              result: "PASS",
+              timestamp: { gt: recordedAt },
+            },
+            select: { id: true },
+          });
+          if (!laterAcceptance) failedIds.push(item.equipmentId);
+        }
       }
 
       const { count } = await tx.testLog.createMany({ data: logs });
@@ -124,6 +135,29 @@ export async function POST(request: Request) {
     return NextResponse.json(outcome, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "SUBMISSION_ALREADY_USED") {
+      return NextResponse.json(
+        { error: "Submission ID has already been used" },
+        { status: 409 },
+      );
+    }
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "P2002"
+    ) {
+      const previous = await prisma.auditEvent.findUnique({
+        where: { id: receiptId },
+      });
+      if (previous?.actorId === userId && previous.metadata === metadata) {
+        return NextResponse.json(
+          {
+            count: items.length,
+            failed: items.filter((item) => item.result === "FAIL").length,
+          },
+          { status: 201 },
+        );
+      }
       return NextResponse.json(
         { error: "Submission ID has already been used" },
         { status: 409 },

@@ -190,10 +190,18 @@ export default function AfterUsePage() {
       if (!response.ok) {
         if (isDeterministicAfterUseRejection(response.status)) {
           await db.pendingAfterUseBatches.delete(batch.submissionId);
-        } else {
-          window.dispatchEvent(new Event("ett-pending-logs"));
+          throw new Error(
+            body.error || "Could not record the after-use checks.",
+          );
         }
-        throw new Error(body.error || "Could not record the after-use checks.");
+        window.dispatchEvent(new Event("ett-pending-logs"));
+        setSelected([]);
+        setDrafts({});
+        setReview(false);
+        setMessage(
+          "After-use checks saved on this device. They will sync when connected; nothing is recorded until then.",
+        );
+        return;
       }
 
       await db.pendingAfterUseBatches.delete(batch.submissionId);
@@ -429,6 +437,7 @@ export default function AfterUsePage() {
                           })
                         }
                         placeholder="e.g. 0.25 or 1.5"
+                        maxLength={120}
                         className="mt-2 min-h-[44px] w-full rounded-md border border-slate-300 p-3 text-slate-900"
                       />
                     </label>
@@ -441,6 +450,7 @@ export default function AfterUsePage() {
                       onChange={(event) =>
                         updateDraft(item.id, { notes: event.target.value })
                       }
+                      maxLength={2000}
                       className="mt-2 min-h-[80px] w-full rounded-md border border-slate-300 p-3 text-slate-900"
                     />
                   </label>
