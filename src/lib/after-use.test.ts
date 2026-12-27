@@ -3,6 +3,7 @@ import {
   afterUseNotes,
   afterUseSchema,
   eligibleAfterUseItem,
+  isDeterministicAfterUseRejection,
   maxAfterUseItems,
 } from "./after-use";
 
@@ -66,5 +67,14 @@ describe("after-use submission validation", () => {
     expect(eligibleAfterUseItem({ removedAt: null })).toBe(true);
     expect(eligibleAfterUseItem({ removedAt: new Date() })).toBe(false);
     expect(eligibleAfterUseItem(undefined)).toBe(false);
+  });
+
+  it("drops a queued online batch only for deterministic client rejections", () => {
+    for (const status of [400, 403, 404, 409]) {
+      expect(isDeterministicAfterUseRejection(status)).toBe(true);
+    }
+    for (const status of [401, 500, 502, 503]) {
+      expect(isDeterministicAfterUseRejection(status)).toBe(false);
+    }
   });
 });

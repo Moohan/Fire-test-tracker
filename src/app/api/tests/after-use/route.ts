@@ -57,10 +57,15 @@ export async function POST(request: Request) {
       const previous = await tx.auditEvent.findUnique({
         where: { id: receiptId },
       });
-      if (previous)
-        return previous.actorId === userId && previous.metadata === metadata
-          ? { count: items.length, failed: 0 }
-          : null;
+      if (previous) {
+        if (previous.actorId === userId && previous.metadata === metadata) {
+          return {
+            count: items.length,
+            failed: items.filter((item) => item.result === "FAIL").length,
+          };
+        }
+        throw new Error("SUBMISSION_ALREADY_USED");
+      }
 
       const records = await tx.equipment.findMany({
         where: { id: { in: items.map((item) => item.equipmentId) } },
@@ -118,6 +123,12 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(outcome, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "SUBMISSION_ALREADY_USED") {
+      return NextResponse.json(
+        { error: "Submission ID has already been used" },
+        { status: 409 },
+      );
+    }
     console.error("After-use checks could not be recorded:", error);
     return NextResponse.json(
       {

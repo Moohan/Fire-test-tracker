@@ -46,3 +46,7 @@ export function eligibleAfterUseItem(
 ): boolean {
   return Boolean(item && !item.removedAt);
 }
+
+export function isDeterministicAfterUseRejection(status: number): boolean {
+  return [400, 403, 404, 409].includes(status);
+}

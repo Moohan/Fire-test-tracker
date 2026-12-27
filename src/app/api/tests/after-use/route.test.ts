@@ -97,12 +97,30 @@ describe("after-use batch submission", () => {
     tx.auditEvent.findUnique.mockResolvedValue(
       tx.auditEvent.create.mock.calls[0][0].data,
     );
-    expect((await POST(request(payload))).status).toBe(201);
+    const replay = await POST(request(payload));
+    expect(replay.status).toBe(201);
+    expect(await replay.json()).toEqual({ count: 2, failed: 1 });
     expect(tx.testLog.createMany).toHaveBeenCalledTimes(1);
-    expect(
-      (await POST(request({ ...payload, items: payload.items.slice(0, 1) })))
-        .status,
-    ).toBe(409);
+    const reused = await POST(
+      request({ ...payload, items: payload.items.slice(0, 1) }),
+    );
+    expect(reused.status).toBe(409);
+    expect(await reused.json()).toEqual({
+      error: "Submission ID has already been used",
+    });
+  });
+
+  it("rejects a reused submission ID owned by another tester", async () => {
+    tx.auditEvent.findUnique.mockResolvedValue({
+      actorId: "someone-else",
+      metadata: "other",
+    });
+    const response = await POST(request(payload));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "Submission ID has already been used",
+    });
+    expect(tx.testLog.createMany).not.toHaveBeenCalled();
   });
 
   it("does not clear off-the-run status when every after-use result is PASS", async () => {
@@ -131,7 +149,12 @@ describe("after-use batch submission", () => {
       equipment("one"),
       equipment("two", { removedAt: now }),
     ]);
-    expect((await POST(request(payload))).status).toBe(409);
+    const retired = await POST(request(payload));
+    expect(retired.status).toBe(409);
+    expect(await retired.json()).toEqual({
+      error:
+        "One or more selected items are missing or retired. Nothing was recorded. Refresh and review the selection.",
+    });
     expect(tx.testLog.createMany).not.toHaveBeenCalled();
     expect(tx.auditEvent.create).not.toHaveBeenCalled();
     expect(tx.equipment.updateMany).not.toHaveBeenCalled();

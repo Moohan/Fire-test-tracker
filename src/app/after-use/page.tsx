@@ -8,7 +8,10 @@ import { useSession } from "next-auth/react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { lockerKey, lockerLabel } from "@/app/dashboard/locker";
 import { db, type PendingAfterUseBatch } from "@/lib/db";
-import { maxAfterUseItems } from "@/lib/after-use";
+import {
+  isDeterministicAfterUseRejection,
+  maxAfterUseItems,
+} from "@/lib/after-use";
 import { readDashboardCache, saveDashboardCache } from "@/lib/offline-cache";
 
 const subscribe = (callback: () => void) => {
@@ -185,7 +188,11 @@ export default function AfterUsePage() {
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
-        window.dispatchEvent(new Event("ett-pending-logs"));
+        if (isDeterministicAfterUseRejection(response.status)) {
+          await db.pendingAfterUseBatches.delete(batch.submissionId);
+        } else {
+          window.dispatchEvent(new Event("ett-pending-logs"));
+        }
         throw new Error(body.error || "Could not record the after-use checks.");
       }
 
