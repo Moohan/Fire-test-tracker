@@ -9,7 +9,7 @@ import { useState, useEffect, useSyncExternalStore, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { effectiveLocker, lockerKey, lockerLabel } from "./locker";
 import { BulkWeeklySignOff } from "./bulk-weekly-sign-off";
-import { saveDashboardCache } from "@/lib/offline-cache";
+import { clearDashboardCache, saveDashboardCache } from "@/lib/offline-cache";
 import {
   LogTestForm,
   type EquipmentWithRequirements,
@@ -162,7 +162,6 @@ function DashboardContent() {
     for (const item of equipment) {
       if (item.removedAt) continue;
       queryClient.setQueryData(["equipment-item", item.id], item);
-      if (navigator.onLine) void fetch(`/api/equipment/${item.id}`);
     }
   }, [equipment, queryClient]);
 
@@ -397,7 +396,10 @@ function DashboardContent() {
             )}
           </div>
           <button
-            onClick={() => signOut()}
+            onClick={() => {
+              clearDashboardCache();
+              void signOut();
+            }}
             className="text-sm font-bold text-sfrs-red hover:bg-sfrs-red/10 px-3 py-2 rounded-md transition-all min-h-[44px]"
           >
             Sign Out

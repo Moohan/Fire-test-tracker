@@ -7,9 +7,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AUTH_REQUIRED, classifySyncFailure } from "@/lib/sync-response";
 
 async function queueCounts() {
-  const [logs, batches] = await Promise.all([db.pendingLogs.toArray(), db.pendingWeeklyBatches.toArray()]);
+  const [logs, batches] = await Promise.all([
+    db.pendingLogs.toArray(),
+    db.pendingWeeklyBatches.toArray(),
+  ]);
   const pending = [...logs, ...batches];
-  return { active: pending.filter((row) => !row.syncError).length, failed: pending.filter((row) => !!row.syncError).length };
+  return {
+    active: pending.filter((row) => !row.syncError).length,
+    failed: pending.filter((row) => !!row.syncError).length,
+  };
 }
 
 async function sendQueued(
@@ -28,10 +34,12 @@ async function sendQueued(
   const details = [400, 401, 403, 404, 409].includes(response.status)
     ? await response.json().catch(() => ({}))
     : {};
-  const refreshed = response.status === 401
-    || (response.status === 403 && details.error?.startsWith("Sign in as the original tester"))
-    ? await refreshSession().catch(() => null)
-    : null;
+  const refreshed =
+    response.status === 401 ||
+    (response.status === 403 &&
+      details.error?.startsWith("Sign in as the original tester"))
+      ? await refreshSession().catch(() => null)
+      : null;
   const error = classifySyncFailure(
     response.status,
     details.error,
@@ -54,7 +62,12 @@ async function sendQueued(
       : {};
     return {
       ok: false,
-      error: classifySyncFailure(response.status, retryDetails.error, ownerId, refreshed.user.id),
+      error: classifySyncFailure(
+        response.status,
+        retryDetails.error,
+        ownerId,
+        refreshed.user.id,
+      ),
     };
   }
 
@@ -83,19 +96,39 @@ export default function SyncManager() {
   useEffect(() => {
     if (!ownerId) return;
     void (async () => {
-      const [logs, batches] = await Promise.all([db.pendingLogs.toArray(), db.pendingWeeklyBatches.toArray()]);
-      await db.transaction("rw", db.pendingLogs, db.pendingWeeklyBatches, async () => {
-        for (const log of logs) {
-          if (log.ownerId === ownerId && log.syncError?.startsWith("AUTH_REQUIRED:")) {
-            await db.pendingLogs.update(log.id!, { syncError: undefined, failedAt: undefined });
+      const [logs, batches] = await Promise.all([
+        db.pendingLogs.toArray(),
+        db.pendingWeeklyBatches.toArray(),
+      ]);
+      await db.transaction(
+        "rw",
+        db.pendingLogs,
+        db.pendingWeeklyBatches,
+        async () => {
+          for (const log of logs) {
+            if (
+              log.ownerId === ownerId &&
+              log.syncError?.startsWith("AUTH_REQUIRED:")
+            ) {
+              await db.pendingLogs.update(log.id!, {
+                syncError: undefined,
+                failedAt: undefined,
+              });
+            }
           }
-        }
-        for (const batch of batches) {
-          if (batch.ownerId === ownerId && batch.syncError?.startsWith("AUTH_REQUIRED:")) {
-            await db.pendingWeeklyBatches.update(batch.submissionId, { syncError: undefined, failedAt: undefined });
+          for (const batch of batches) {
+            if (
+              batch.ownerId === ownerId &&
+              batch.syncError?.startsWith("AUTH_REQUIRED:")
+            ) {
+              await db.pendingWeeklyBatches.update(batch.submissionId, {
+                syncError: undefined,
+                failedAt: undefined,
+              });
+            }
           }
-        }
-      });
+        },
+      );
       await refreshCounts();
       window.dispatchEvent(new Event("ett-pending-logs"));
     })();
@@ -103,34 +136,57 @@ export default function SyncManager() {
 
   const sync = useCallback(async () => {
     const activeCount = await refreshCounts();
-    if (isSyncingRef.current || !ownerId || !navigator.onLine || !activeCount) return;
+    if (isSyncingRef.current || !ownerId || !navigator.onLine || !activeCount)
+      return;
 
     isSyncingRef.current = true;
     setIsSyncing(true);
     try {
       for (const candidate of await db.pendingLogs.toArray()) {
-        if (candidate.id === undefined || candidate.syncError || (candidate.ownerId && candidate.ownerId !== ownerId)) continue;
+        if (candidate.id === undefined || candidate.syncError) continue;
+        if (!candidate.ownerId) {
+          await db.pendingLogs.update(candidate.id, {
+            syncError: AUTH_REQUIRED,
+            failedAt: new Date().toISOString(),
+          });
+          continue;
+        }
+        if (candidate.ownerId !== ownerId) continue;
         const id = candidate.id;
         const log = await db.transaction("rw", db.pendingLogs, async () => {
           const entry = await db.pendingLogs.get(id);
-          if (!entry || (entry.ownerId && entry.ownerId !== ownerId)) return undefined;
+          if (!entry || !entry.ownerId || entry.ownerId !== ownerId)
+            return undefined;
           const submissionId = entry.submissionId ?? crypto.randomUUID();
-          await db.pendingLogs.update(id, { ownerId, submissionId });
-          return { ...entry, ownerId, submissionId };
+          await db.pendingLogs.update(id, { submissionId });
+          return { ...entry, submissionId };
         });
         if (!log) continue;
         const result = await sendQueued("/api/tests/log", log, ownerId, update);
         if (result.ok) await db.pendingLogs.delete(id);
-        else if (result.error) await db.pendingLogs.update(id, { syncError: result.error, failedAt: new Date().toISOString() });
+        else if (result.error)
+          await db.pendingLogs.update(id, {
+            syncError: result.error,
+            failedAt: new Date().toISOString(),
+          });
         else return;
         if (result.error === AUTH_REQUIRED) return;
       }
 
       for (const batch of await db.pendingWeeklyBatches.toArray()) {
         if (batch.ownerId !== ownerId || batch.syncError) continue;
-        const result = await sendQueued("/api/tests/bulk-weekly", batch, ownerId, update);
+        const result = await sendQueued(
+          "/api/tests/bulk-weekly",
+          batch,
+          ownerId,
+          update,
+        );
         if (result.ok) await db.pendingWeeklyBatches.delete(batch.submissionId);
-        else if (result.error) await db.pendingWeeklyBatches.update(batch.submissionId, { syncError: result.error, failedAt: new Date().toISOString() });
+        else if (result.error)
+          await db.pendingWeeklyBatches.update(batch.submissionId, {
+            syncError: result.error,
+            failedAt: new Date().toISOString(),
+          });
         else return;
         if (result.error === AUTH_REQUIRED) return;
       }
@@ -146,8 +202,12 @@ export default function SyncManager() {
   }, [ownerId, update, queryClient, refreshCounts]);
 
   useEffect(() => {
-    const handleOnline = () => { void sync(); };
-    const handleOffline = () => { void refreshCounts(); };
+    const handleOnline = () => {
+      void sync();
+    };
+    const handleOffline = () => {
+      void refreshCounts();
+    };
     handleOnline();
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
@@ -166,7 +226,11 @@ export default function SyncManager() {
   return (
     <div className="fixed bottom-4 left-4 z-50 flex items-center space-x-2 rounded-full bg-slate-900 px-3 py-2 text-xs font-bold text-white">
       <div className="h-2 w-2 rounded-full bg-sfrs-amber" />
-      <span>{isSyncing ? "Syncing..." : pendingCount + " pending submissions"}{failedCount > 0 && " · " + failedCount + " rejected (retained on device)"}</span>
+      <span>
+        {isSyncing ? "Syncing..." : pendingCount + " pending submissions"}
+        {failedCount > 0 &&
+          " · " + failedCount + " rejected (retained on device)"}
+      </span>
     </div>
   );
 }

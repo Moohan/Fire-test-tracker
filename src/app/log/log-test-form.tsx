@@ -101,9 +101,11 @@ export function LogTestForm({
       timestamp: new Date().toISOString(),
     };
 
+    let queuedId: number | undefined;
     try {
+      // Persist first so an uncertain online response retries the same replay ID.
+      queuedId = await db.pendingLogs.add(payload);
       if (!navigator.onLine) {
-        await db.pendingLogs.add(payload);
         window.dispatchEvent(new Event("ett-pending-logs"));
         await onQueued();
         return;
@@ -120,6 +122,7 @@ export function LogTestForm({
         throw new Error(data.error || "Failed to log test");
       }
 
+      await db.pendingLogs.delete(queuedId);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["equipment-dashboard"] }),
         queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
@@ -130,14 +133,20 @@ export function LogTestForm({
 
       await onRecorded();
     } catch (err) {
+      if (queuedId === undefined) {
+        setError(
+          "Could not save this test on this device. Refresh and check before trying again.",
+        );
+        setIsSubmitting(false);
+        return;
+      }
+      window.dispatchEvent(new Event("ett-pending-logs"));
       const isNetworkError =
         err instanceof TypeError ||
         (err instanceof Error &&
           (err.message.includes("fetch") || err.message.includes("network")));
 
       if (isNetworkError || !navigator.onLine) {
-        await db.pendingLogs.add(payload);
-        window.dispatchEvent(new Event("ett-pending-logs"));
         await onQueued();
       } else {
         setError((err as Error).message);

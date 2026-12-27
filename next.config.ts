@@ -27,22 +27,13 @@ const withPWA = withPWAInit({
         },
       },
       {
+        // Authenticated JSON must not be stored in a shared service-worker cache.
         urlPattern: ({ sameOrigin, url }) =>
-          sameOrigin &&
-          (url.pathname === "/api/dashboard" ||
-            url.pathname.startsWith("/api/equipment/")),
-        handler: "NetworkFirst",
+          sameOrigin && url.pathname.startsWith("/api/"),
+        handler: "NetworkOnly",
         method: "GET",
         options: {
-          cacheName: "ett-offline-reads",
-          expiration: {
-            maxEntries: 200,
-            maxAgeSeconds: 24 * 60 * 60,
-          },
-          networkTimeoutSeconds: 5,
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
+          cacheName: "apis",
         },
       },
     ],

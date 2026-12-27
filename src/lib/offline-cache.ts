@@ -8,6 +8,14 @@ export function saveDashboardCache(data: unknown) {
   }
 }
 
+export function clearDashboardCache() {
+  try {
+    sessionStorage.removeItem(DASHBOARD_CACHE_KEY);
+  } catch {
+    // Ignore storage access failures during sign-out.
+  }
+}
+
 export function readDashboardCache<T>(): T[] | undefined {
   try {
     const raw = sessionStorage.getItem(DASHBOARD_CACHE_KEY);
