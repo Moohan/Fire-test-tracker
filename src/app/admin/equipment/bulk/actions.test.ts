@@ -136,6 +136,21 @@ describe("bulkUploadEquipment named tests", () => {
     );
   });
 
+  it("previews generic schedule changes with before/after values and flags removals", async () => {
+    const preview = await bulkUploadEquipment(
+      form(
+        "Equipment_ID,Name,Weekly_Test_Type,Monthly_Test_Type\\nDEMO-BA-01,BA set,NONE,FUNCTIONAL",
+        "preview",
+      ),
+    );
+
+    expect(preview.error).toBeNull();
+    expect(preview.preview?.[0].genericRequirementChanges).toEqual([
+      { frequency: "WEEKLY", before: "VISUAL", after: "NONE" },
+      { frequency: "MONTHLY", before: "NONE", after: "FUNCTIONAL" },
+    ]);
+  });
+
   it("leaves named requirements untouched when Named_Tests is absent", async () => {
     const preview = await bulkUploadEquipment(
       form(
