@@ -22,6 +22,8 @@ export async function bulkUploadEquipment(formData: FormData) {
   try {
     if (!(file instanceof File) || !file.size)
       throw new ImportValidationError("No file uploaded");
+    if (!file.name.toLowerCase().endsWith(".csv"))
+      throw new ImportValidationError("Upload a CSV file (.csv).");
     if (file.size > MAX_IMPORT_BYTES)
       throw new ImportValidationError("CSV files must be 256 KiB or smaller.");
     const csv = await file.text();
