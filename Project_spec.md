@@ -35,7 +35,7 @@ To ensure consistency and ease of agentic development, the following stack is ma
 
 ### 3.2 Equipment & Testing Logic
 - **Inventory Management**:
-  - Fields: `Equipment_ID` (Unique External Key), `Name`, `Location`, `Category`, `Procedure_Link` (File upload), `SFRS_ID` (Optional), `Manufacturer_ID` (Optional).
+  - Fields: `Equipment_ID` (Unique Local Import Key), `Name`, `Location`, `Procedure_Link` (File upload), `SFRS_ID` (Optional), `Manufacturer_ID` (Optional), `Is_Group` (Optional), `Requirements_Provisional` (Optional).
 - **Testing Frequencies**:
   - **Weekly**: Monday 00:00 to Sunday 23:59.
   - **Monthly**: 1st of the month to the last day of the month.
@@ -77,14 +77,16 @@ To ensure consistency and ease of agentic development, the following stack is ma
 
 ### 4.1 Schema (Prisma/SQLite)
 - `User`: id, username, passwordHash, role (ADMIN/USER).
-- `Equipment`: id, externalId, name, location, category, procedurePath, status (ON_RUN/OFF_RUN), sfrsId, mfrId.
+- `Equipment`: id, externalId, name, location, procedurePath, status (ON_RUN/OFF_RUN), sfrsId, mfrId, expiryDate, statutoryExamination, removedAt, trackHours, isGroup, requirementsProvisional, sourceGroupId.
 - `TestRequirement`: equipmentId, frequency (WEEKLY/MONTHLY/etc), type (VISUAL/FUNCTIONAL).
 - `TestLog`: id, equipmentId, userId, timestamp, type, result (PASS/FAIL), notes.
 - `AuditEvent`: id, actorId, action (e.g. "DELETE_LOG"), targetId, timestamp, metadata.
 
+The current implementation has no Category field in the equipment model, form or CSV import. Keep this specification aligned with that model unless a separate change formally reintroduces the field.
+
 ### 4.2 Bulk Upload Template
 The system accepts a CSV with the following headers:
-`Equipment_ID, Name, Location, Category, SFRS_ID, Manufacturer_ID, Weekly_Test_Type, Monthly_Test_Type, Quarterly_Test_Type, Annual_Test_Type`
+`Equipment_ID, Name, Location, SFRS_ID, Manufacturer_ID, Is_Group, Requirements_Provisional, Weekly_Test_Type, Monthly_Test_Type, Quarterly_Test_Type, Annual_Test_Type, Named_Tests`
 - Values for `Test_Type`: `None`, `Visual`, `Functional`.
 
 ## 5. UI/UX Guidelines
