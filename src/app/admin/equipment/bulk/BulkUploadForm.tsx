@@ -168,6 +168,37 @@ export default function BulkUploadForm() {
                     {item.requirements ||
                       "No changes to test frequencies supplied"}
                   </p>
+                  {item.genericRequirementChanges.length > 0 && (
+                    <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                        Generic schedule before and after
+                      </p>
+                      <ul className="mt-2 space-y-2">
+                        {item.genericRequirementChanges.map((change) => (
+                          <li
+                            key={change.frequency}
+                            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
+                          >
+                            <span className="font-medium">
+                              {change.frequency.charAt(0) +
+                                change.frequency.slice(1).toLowerCase()}:
+                            </span>
+                            <span>
+                              {change.before === "NONE" ? "None" : change.before}
+                              {" → "}
+                              {change.after === "NONE" ? "None" : change.after}
+                            </span>
+                            {change.before !== "NONE" &&
+                              change.after === "NONE" && (
+                                <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">
+                                  Clears existing requirement
+                                </span>
+                              )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <p>Named tests: {item.namedRequirements}</p>
                 </li>
               ))}
