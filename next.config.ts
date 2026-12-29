@@ -5,6 +5,9 @@ const withPWA = withPWAInit({
   dest: "public",
   disable: process.env.NODE_ENV === "development",
   register: true,
+  fallbacks: {
+    document: "/~offline",
+  },
   // Keep next-pwa's HTML/RSC/API caches. A custom runtimeCaching array otherwise
   // replaces those defaults, which blocked offline navigation from a loaded dashboard.
   extendDefaultRuntimeCaching: true,
