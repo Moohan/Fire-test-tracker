@@ -92,8 +92,8 @@ describe("bulkUploadEquipment file validation and preview", () => {
   });
 
   it("rejects unsupported file extensions before starting an import", async () => {
-    const data = form("Equipment_ID,Name\\nDEMO-1,Demo", "preview");
-    data.set("file", new File(["Equipment_ID,Name\\nDEMO-1,Demo"], "equipment.txt", { type: "text/plain" }));
+    const data = form("Equipment_ID,Name\nDEMO-1,Demo", "preview");
+    data.set("file", new File(["Equipment_ID,Name\nDEMO-1,Demo"], "equipment.txt", { type: "text/plain" }));
     const result = await bulkUploadEquipment(data);
 
     expect(result.error).toBe("Upload a CSV file (.csv).");
@@ -111,7 +111,7 @@ describe("bulkUploadEquipment file validation and preview", () => {
 
   it("returns a useful error for malformed or unsupported CSV structure", async () => {
     const result = await bulkUploadEquipment(
-      form("Not_An_Import\\njust some text", "preview"),
+      form("Not_An_Import\njust some text", "preview"),
     );
 
     expect(result.error).toContain("Equipment_ID");
@@ -122,7 +122,7 @@ describe("bulkUploadEquipment file validation and preview", () => {
     prisma.equipment.findMany.mockResolvedValue([]);
     const result = await bulkUploadEquipment(
       form(
-        "Equipment_ID,Name,Weekly_Test_Type\\nDEMO-NEW,New item,VISUAL",
+        "Equipment_ID,Name,Weekly_Test_Type\nDEMO-NEW,New item,VISUAL",
         "preview",
       ),
     );
