@@ -139,7 +139,7 @@ describe("bulkUploadEquipment named tests", () => {
   it("previews generic schedule changes with before/after values and flags removals", async () => {
     const preview = await bulkUploadEquipment(
       form(
-        "Equipment_ID,Name,Weekly_Test_Type,Monthly_Test_Type\\nDEMO-BA-01,BA set,NONE,FUNCTIONAL",
+        "Equipment_ID,Name,Weekly_Test_Type,Monthly_Test_Type\nDEMO-BA-01,BA set,NONE,FUNCTIONAL",
         "preview",
       ),
     );
