@@ -111,7 +111,7 @@ describe("bulkUploadEquipment file validation and preview", () => {
 
   it("returns a useful error for malformed or unsupported CSV structure", async () => {
     const result = await bulkUploadEquipment(
-      form("Not_An_Import\njust some text", "preview"),
+      form("Not_An_Import,Column\njust,some text", "preview"),
     );
 
     expect(result.error).toContain("Equipment_ID");
