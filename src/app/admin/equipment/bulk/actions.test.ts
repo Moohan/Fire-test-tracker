@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_IMPORT_BYTES } from "@/lib/equipment-import";
 import { bulkUploadEquipment } from "./actions";
 
 const { prisma, ensureAdmin, revalidatePath } = vi.hoisted(() => ({
@@ -80,6 +81,57 @@ const existing: InventoryItem = {
   ],
   _count: { individualAssets: 0 },
 };
+
+describe("bulkUploadEquipment file validation and preview", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    ensureAdmin.mockResolvedValue({ user: { role: "ADMIN" } });
+    prisma.$transaction.mockImplementation(
+      async (callback: (db: typeof prisma) => unknown) => callback(prisma),
+    );
+  });
+
+  it("rejects unsupported file extensions before starting an import", async () => {
+    const data = form("Equipment_ID,Name\\nDEMO-1,Demo", "preview");
+    data.set("file", new File(["Equipment_ID,Name\\nDEMO-1,Demo"], "equipment.txt", { type: "text/plain" }));
+    const result = await bulkUploadEquipment(data);
+
+    expect(result.error).toBe("Upload a CSV file (.csv).");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects oversized CSV files before parsing or opening a transaction", async () => {
+    const result = await bulkUploadEquipment(
+      form("x".repeat(MAX_IMPORT_BYTES + 1), "preview"),
+    );
+
+    expect(result.error).toBe("CSV files must be 256 KiB or smaller.");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("returns a useful error for malformed or unsupported CSV structure", async () => {
+    const result = await bulkUploadEquipment(
+      form("Not_An_Import\\njust some text", "preview"),
+    );
+
+    expect(result.error).toContain("Equipment_ID");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("does not mutate equipment when generating an import preview", async () => {
+    prisma.equipment.findMany.mockResolvedValue([]);
+    const result = await bulkUploadEquipment(
+      form(
+        "Equipment_ID,Name,Weekly_Test_Type\\nDEMO-NEW,New item,VISUAL",
+        "preview",
+      ),
+    );
+
+    expect(result.error).toBeNull();
+    expect(prisma.equipment.create).not.toHaveBeenCalled();
+    expect(prisma.equipment.update).not.toHaveBeenCalled();
+  });
+});
 
 describe("bulkUploadEquipment named tests", () => {
   let inventory: InventoryItem[];
