@@ -172,6 +172,15 @@ export async function bulkUploadEquipment(formData: FormData) {
                 frequency + ": " + (type === "NONE" ? "Clear / none" : type),
             )
             .join(", "),
+          genericRequirementChanges: supplied.map(({ frequency, type }) => ({
+            frequency,
+            before:
+              existing?.requirements.find(
+                (requirement) =>
+                  requirement.frequency === frequency && !requirement.testKey,
+              )?.type ?? "NONE",
+            after: type,
+          })),
           namedRequirements: formatNamedTestsPreview(
             named,
             existing?.requirements.filter((requirement) => requirement.testKey)
