@@ -201,6 +201,19 @@ function DashboardContent() {
     }
   };
 
+  const getStatusTextColor = (status: string) => {
+    switch (status) {
+      case "PASSED":
+        return "text-sfrs-green";
+      case "FAILED":
+        return "text-sfrs-red";
+      case "OVERDUE":
+        return "text-amber-700";
+      default:
+        return "text-slate-600";
+    }
+  };
+
   const getBadgeStyles = (item: EquipmentItem) => {
     if (item.removedAt)
       return {
@@ -287,6 +300,13 @@ function DashboardContent() {
               <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">
                 Compliance Status
               </h3>
+              {item.compliance.some((check) => check.status === "PASSED") &&
+                item.compliance.some((check) => check.status !== "PASSED") && (
+                  <p className="text-xs text-slate-600">
+                    Each requirement is assessed separately. Passing one schedule
+                    does not satisfy another outstanding or overdue schedule.
+                  </p>
+                )}
               <div className="grid grid-cols-1 gap-2">
                 {item.compliance.length > 0 ? (
                   item.compliance.map((c, idx) => (
@@ -298,10 +318,11 @@ function DashboardContent() {
                         <span className="text-[10px] font-bold text-slate-600 uppercase tracking-tighter">
                           {c.frequency} {c.name || c.type}
                         </span>
-                        <div
-                          className={`w-2.5 h-2.5 rounded-full shadow-sm ${getStatusColor(c.status)}`}
-                          title={c.status}
-                        ></div>
+                        <span
+                          className={`text-[10px] font-bold uppercase ${getStatusTextColor(c.status)}`}
+                        >
+                          {c.status}
+                        </span>
                       </div>
                       {c.status === "OVERDUE" && c.overdueLabel && (
                         <p className="text-[9px] font-bold text-sfrs-amber uppercase mt-1">
