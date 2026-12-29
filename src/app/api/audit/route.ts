@@ -61,6 +61,21 @@ export async function DELETE(req: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
 
+  const body = await req.json().catch(() => null);
+  const reason =
+    body &&
+    typeof body === "object" &&
+    "reason" in body &&
+    typeof body.reason === "string"
+      ? body.reason.trim()
+      : "";
+  if (reason.length < 10 || reason.length > 1000) {
+    return NextResponse.json(
+      { error: "Provide a deletion reason between 10 and 1000 characters." },
+      { status: 400 },
+    );
+  }
+
   try {
     const result = await prisma.$transaction(async (tx) => {
       // 1. Get the log to be deleted
@@ -92,6 +107,7 @@ export async function DELETE(req: Request) {
             testName: log.testName,
             result: log.result,
             timestamp: log.timestamp,
+            reason,
           }),
         },
       });

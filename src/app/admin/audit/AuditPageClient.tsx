@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { enGB } from "date-fns/locale";
@@ -40,6 +40,23 @@ export default function AuditPageClient({
   const [filterEquipment, setFilterEquipment] = useState("");
   const [filterUser, setFilterUser] = useState("");
   const [filterResult, setFilterResult] = useState("");
+  const [deletionTarget, setDeletionTarget] = useState<AuditLog | null>(null);
+  const [deletionReason, setDeletionReason] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const deletionDialogRef = useRef<HTMLDialogElement>(null);
+  const auditHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const dialog = deletionDialogRef.current;
+    if (!dialog) return;
+
+    if (deletionTarget && !dialog.open) {
+      dialog.showModal();
+    } else if (!deletionTarget && dialog.open) {
+      dialog.close();
+    }
+  }, [deletionTarget]);
 
   const { data: metadata } = useQuery({
     queryKey: ["audit-metadata"],
@@ -74,24 +91,45 @@ export default function AuditPageClient({
     },
   });
 
-  const handleDelete = async (id: string) => {
-    if (
-      !confirm(
-        "Are you sure you want to PERMANENTLY delete this log entry? This action cannot be undone and will be recorded in the audit trail.",
-      )
-    ) {
+  const requestDelete = (log: AuditLog) => {
+    setDeletionTarget(log);
+    setDeletionReason("");
+    setDeleteError(null);
+  };
+
+  const handleDelete = async () => {
+    if (!deletionTarget) return;
+    const reason = deletionReason.trim();
+    if (reason.length < 10 || reason.length > 1000) {
+      setDeleteError("Provide a reason between 10 and 1000 characters.");
       return;
     }
 
+    setIsDeleting(true);
+    setDeleteError(null);
     try {
-      const res = await fetch(`/api/audit?id=${id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to delete log");
-      refetch();
-    } catch (err) {
-      alert(
-        "Error deleting log: " +
-          (err instanceof Error ? err.message : "Unknown error"),
+      const res = await fetch(
+        `/api/audit?id=${encodeURIComponent(deletionTarget.id)}`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        },
       );
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || "Failed to delete log");
+      }
+      setDeletionTarget(null);
+      setDeletionReason("");
+      await refetch();
+      auditHeadingRef.current?.focus();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Unknown error",
+      );
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -107,7 +145,7 @@ export default function AuditPageClient({
               >
                 ← Back to Equipment
               </Link>
-              <h1 className="text-2xl font-bold text-slate-900 uppercase tracking-tight">
+              <h1 ref={auditHeadingRef} tabIndex={-1} className="text-2xl font-bold text-slate-900 uppercase tracking-tight">
                 Audit History
               </h1>
             </div>
@@ -266,7 +304,7 @@ export default function AuditPageClient({
                       </td>
                       <td className="px-4 py-4 text-sm text-right">
                         <button
-                          onClick={() => handleDelete(log.id)}
+                          onClick={() => requestDelete(log)}
                           className="text-sfrs-red hover:bg-sfrs-red/10 transition-all font-bold text-xs uppercase px-3 py-2 rounded-md min-h-[44px] min-w-[64px]"
                         >
                           Delete
@@ -360,6 +398,92 @@ export default function AuditPageClient({
             </div>
           )}
         </div>
+
+        <dialog
+          ref={deletionDialogRef}
+          aria-labelledby="delete-log-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            setDeletionTarget(null);
+          }}
+          className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-lg bg-transparent p-0 shadow-xl backdrop:bg-slate-900/60"
+        >
+          {deletionTarget && (
+            <section className="space-y-4 rounded-lg bg-white p-6">
+              <div>
+                <h2 id="delete-log-title" className="text-lg font-bold text-slate-900">
+                  Delete test record
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  This permanently deletes the selected record from normal history
+                  and compliance reporting. A separate audit event will be retained.
+                </p>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md bg-slate-50 p-3 text-sm">
+                <dt className="text-slate-500">Equipment</dt>
+                <dd className="font-medium text-slate-900">{deletionTarget.equipment.name}</dd>
+                <dt className="text-slate-500">Date</dt>
+                <dd className="font-medium text-slate-900">
+                  {format(new Date(deletionTarget.timestamp), "dd/MM/yyyy HH:mm", { locale: enGB })}
+                </dd>
+                <dt className="text-slate-500">Test</dt>
+                <dd className="font-medium text-slate-900">
+                  {deletionTarget.testName ||
+                    (deletionTarget.testCode === "U" ? "After Use" : deletionTarget.testCode) ||
+                    deletionTarget.type}
+                </dd>
+                <dt className="text-slate-500">Result</dt>
+                <dd className="font-bold text-slate-900">{deletionTarget.result}</dd>
+              </dl>
+
+              <div className="space-y-1">
+                <label htmlFor="deletion-reason" className="block text-sm font-bold text-slate-700">
+                  Reason for correction
+                </label>
+                <textarea
+                  id="deletion-reason"
+                  autoFocus
+                  value={deletionReason}
+                  onChange={(event) => setDeletionReason(event.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  required
+                  className="w-full rounded-md border border-slate-300 p-3 text-sm"
+                  placeholder="Explain why this record must be removed (minimum 10 characters)"
+                />
+                <p className="text-xs text-slate-500">
+                  {deletionReason.trim().length}/1000 characters (minimum 10).
+                </p>
+              </div>
+
+              {deleteError && (
+                <p role="alert" className="text-sm font-medium text-sfrs-red">
+                  {deleteError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setDeletionTarget(null)}
+                  disabled={isDeleting}
+                  className="min-h-[44px] rounded-md border border-slate-300 px-4 text-sm font-bold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={isDeleting || deletionReason.trim().length < 10}
+                  className="min-h-[44px] rounded-md bg-sfrs-red px-4 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {isDeleting ? "Deleting..." : "Confirm deletion"}
+                </button>
+              </div>
+            </section>
+          )}
+        </dialog>
       </div>
     </div>
   );
