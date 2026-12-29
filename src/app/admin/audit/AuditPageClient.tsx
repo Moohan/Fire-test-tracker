@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { enGB } from "date-fns/locale";
@@ -44,6 +44,19 @@ export default function AuditPageClient({
   const [deletionReason, setDeletionReason] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const deletionDialogRef = useRef<HTMLDialogElement>(null);
+  const auditHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const dialog = deletionDialogRef.current;
+    if (!dialog) return;
+
+    if (deletionTarget && !dialog.open) {
+      dialog.showModal();
+    } else if (!deletionTarget && dialog.open) {
+      dialog.close();
+    }
+  }, [deletionTarget]);
 
   const { data: metadata } = useQuery({
     queryKey: ["audit-metadata"],
@@ -110,6 +123,7 @@ export default function AuditPageClient({
       setDeletionTarget(null);
       setDeletionReason("");
       await refetch();
+      auditHeadingRef.current?.focus();
     } catch (err) {
       setDeleteError(
         err instanceof Error ? err.message : "Unknown error",
@@ -131,7 +145,7 @@ export default function AuditPageClient({
               >
                 ← Back to Equipment
               </Link>
-              <h1 className="text-2xl font-bold text-slate-900 uppercase tracking-tight">
+              <h1 ref={auditHeadingRef} tabIndex={-1} className="text-2xl font-bold text-slate-900 uppercase tracking-tight">
                 Audit History
               </h1>
             </div>
@@ -385,17 +399,17 @@ export default function AuditPageClient({
           )}
         </div>
 
-        {deletionTarget && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
-            role="presentation"
-          >
-            <section
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="delete-log-title"
-              className="w-full max-w-lg space-y-4 rounded-lg bg-white p-6 shadow-xl"
-            >
+        <dialog
+          ref={deletionDialogRef}
+          aria-labelledby="delete-log-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            setDeletionTarget(null);
+          }}
+          className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-lg bg-transparent p-0 shadow-xl backdrop:bg-slate-900/60"
+        >
+          {deletionTarget && (
+            <section className="space-y-4 rounded-lg bg-white p-6">
               <div>
                 <h2 id="delete-log-title" className="text-lg font-bold text-slate-900">
                   Delete test record
@@ -429,6 +443,7 @@ export default function AuditPageClient({
                 </label>
                 <textarea
                   id="deletion-reason"
+                  autoFocus
                   value={deletionReason}
                   onChange={(event) => setDeletionReason(event.target.value)}
                   maxLength={1000}
@@ -467,8 +482,8 @@ export default function AuditPageClient({
                 </button>
               </div>
             </section>
-          </div>
-        )}
+          )}
+        </dialog>
       </div>
     </div>
   );
